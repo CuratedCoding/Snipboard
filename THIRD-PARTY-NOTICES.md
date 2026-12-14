@@ -34,7 +34,7 @@ THE SOFTWARE.
 
 ### llama.cpp
 
-Runs the optional built-in AI model. Included in the Linux package. https://github.com/ggml-org/llama.cpp
+Runs the optional built-in AI model. Included in the Linux package, and in the Mac app for Intel Macs. https://github.com/ggml-org/llama.cpp
 
 ```
 MIT License
@@ -231,4 +231,4 @@ The program is built with CXX-Qt, chrono, cxx, libc, serde, serde_json, sha2, uu
 
 ## macOS version
 
-It uses only frameworks that come with macOS.
+It uses only frameworks that come with macOS, except for llama.cpp (above), which the Intel version runs for its built-in AI model.

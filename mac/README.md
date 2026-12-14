@@ -1,6 +1,6 @@
 # SnipBoard for macOS
 
-Needs macOS 14 or later, on a Mac with an Apple chip or an Intel processor. The AI button also needs an Apple chip and macOS 26 or later with Apple Intelligence turned on; on other Macs it's grayed out.
+Needs macOS 14 or later, on a Mac with an Apple chip or an Intel processor. On an Apple chip, the AI button also needs macOS 26 or later with Apple Intelligence turned on; without it the button is grayed out. On an Intel Mac, it uses an AI model you set up (see below).
 
 The Intel version is built from the same code, but it hasn't been tested on an Intel Mac yet.
 
@@ -37,3 +37,22 @@ macOS asks for **Screen Recording** permission the first time you snip. Turn Sni
 ```bash
 .build/release/SnipBoard --clipboard-selftest
 ```
+
+## AI on Intel Macs
+
+Apple Intelligence doesn't run on Intel Macs, so the Intel version has its own AI features. Set them up in Settings, under AI:
+
+- **A model from a server:** Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible service, on the same Mac, on another computer or online. The text you work on is sent to that server. API keys are kept in your keychain.
+- **The built-in model:** a small model that runs on the Mac itself. You choose which one to download (563 MB or 1.28 GB), or use a GGUF file you already have. It takes texts up to about a page.
+
+In the clipboard's AI box you can pick the model, use your saved actions (⌘1 to ⌘9) and stop an answer with Esc. The Apple chip version doesn't contain any of this code.
+
+The built-in model needs an engine, llama.cpp, which you build once before `make-app.sh`. Save [llama.cpp b13085](https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13085.tar.gz) as `ai-engine/llama.cpp-b13085.tar.gz`, then run:
+
+```bash
+./ai-engine/build-engine.sh
+```
+
+Without the engine, the app builds and works the same, only without the built-in model.
+
+`tests/ai-test.sh` checks the AI features against a pretend server. It also explains how to try them on a Mac with an Apple chip.

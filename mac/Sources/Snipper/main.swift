@@ -11,6 +11,12 @@ func argValue(_ flag: String) -> String? {
     return args[i + 1]
 }
 
+#if arch(x86_64) || MODEL_AI
+AICommandLine.runIfAsked()
+#else
+if args.contains(where: { $0.hasPrefix("--ai-") }) { print("This version uses Apple Intelligence."); exit(2) }
+#endif
+
 let app = NSApplication.shared
 
 // --make-icon <folder.iconset>: writes the app icon at every size macOS needs (for iconutil).
@@ -107,6 +113,9 @@ if let out = argValue("--screenshot") {
     if (argValue("--state") ?? "").hasPrefix("clipboard") || argValue("--state") == "mainclip" {
         ClipStore.rootOverride = FileManager.default.temporaryDirectory.appendingPathComponent("snipboard-shot-\(ProcessInfo.processInfo.processIdentifier)")
     }
+    #if arch(x86_64) || MODEL_AI
+    AIStore.folderOverride = FileManager.default.temporaryDirectory.appendingPathComponent("snipboard-shot-ai-\(ProcessInfo.processInfo.processIdentifier)")
+    #endif
     app.setActivationPolicy(.accessory)
     let suite = "snipboard.screenshot.\(ProcessInfo.processInfo.processIdentifier)"
     UserDefaults.standard.removePersistentDomain(forName: suite)

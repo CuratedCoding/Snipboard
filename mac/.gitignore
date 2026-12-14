@@ -11,3 +11,10 @@
 /Snipper
 /SnipBoard
 /*.dmg
+
+# The test build with the Intel version's AI features switched on (see tests/ai-test.sh)
+/.build-ai/
+
+# The AI engine: its source and the built programs (made by ai-engine/build-engine.sh)
+/ai-engine/*
+!/ai-engine/build-engine.sh

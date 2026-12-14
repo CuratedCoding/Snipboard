@@ -7,6 +7,10 @@ import FoundationModels
 enum ClipWriter {
     /// Why writing isn't possible on this Mac right now, or nil when it is.
     static var unavailableReason: String? {
+        #if arch(x86_64) || MODEL_AI
+        // Intel Macs use a model the person sets up (AI/); without one, the button opens Settings.
+        return nil
+        #else
         // Screenshots of the unavailable state (testing only).
         if ProcessInfo.processInfo.environment["SNIPBOARD_SIMULATE_NO_AI"] != nil { return "This Mac doesn't support Apple Intelligence." }
         guard #available(macOS 26.0, *) else { return "This version of macOS doesn't include Apple Intelligence." }
@@ -17,6 +21,7 @@ enum ClipWriter {
         case .unavailable(.modelNotReady): return "Apple Intelligence is still getting ready. Try again in a little while."
         case .unavailable: return "Apple's on-device model isn't available right now."
         }
+        #endif
     }
 
     /// Apple Intelligence can be used on this Mac right now.
@@ -92,10 +97,54 @@ final class ClipWriteBox: NSView {
     /// First words of the tile being worked on (nil: no usable tile).
     var sourcePreview: String? { didSet { needsDisplay = true } }
     /// Status line: "Writing…", an error, or nil.
-    var status: String? { didSet { needsDisplay = true } }
+    var status: String? {
+        didSet {
+            needsDisplay = true
+            #if arch(x86_64) || MODEL_AI
+            superview?.needsLayout = true
+            #endif
+        }
+    }
+    #if arch(x86_64) || MODEL_AI
+    /// Intel Macs: the model and the saved actions are chosen in a row under the field, the answer's progress shows
+    /// while it's written, and the send button stops it.
+    private let modelButton = ClipIconButton(glyph: .intelligence, title: "", tooltip: "Model for this request")
+    private let actionsButton = ClipIconButton(glyph: .quickMarkup, title: "Saved actions", tooltip: "Saved actions (\u{2318}1 to \u{2318}9)")
+    var onStop: (() -> Void)?
+    var onPickModel: ((NSView) -> Void)?
+    var onPickAction: ((NSView) -> Void)?
+    var modelName = "" { didSet { modelButton.title = modelName.count > 22 ? modelName.prefix(21) + "\u{2026}" : modelName; needsLayout = true } }
+    /// What's happening while the model works: "Thinking… 4 s".
+    var progress: String? { didSet { needsDisplay = true } }
+    /// A remark about the last answer (not a problem).
+    var note: String? { didSet { needsDisplay = true; superview?.needsLayout = true } }
+    var busy = false {
+        didSet {
+            field.isEnabled = !busy
+            send.glyph = busy ? .stop : .sendToTop
+            send.tooltip = busy ? "Stop (Esc)" : "Send (Enter)"
+            modelButton.isEnabled = !busy; actionsButton.isEnabled = !busy
+            needsDisplay = true; superview?.needsLayout = true
+        }
+    }
+    private var line: String { busy ? progress ?? "Connecting\u{2026}" : status ?? note ?? "Result goes in a new tile at the top; Enter again retries." }
+    private func statusWidth(_ w: CGFloat) -> CGFloat { w - 4 - (hasResult ? pasteResult.preferredWidth + 6 : 0) }
+    private func statusHeight(_ w: CGFloat) -> CGFloat {
+        if busy { return 18 }
+        let h = (line as NSString).boundingRect(with: NSSize(width: statusWidth(w), height: 400), options: [.usesLineFragmentOrigin], attributes: [.font: Fluent.font(11.5)]).height
+        return min(max(18, ceil(h) + 2), 110)
+    }
+    #else
     var busy = false { didSet { field.isEnabled = !busy; send.isEnabled = !busy; needsDisplay = true } }
+    #endif
 
-    static let height: CGFloat = 86
+    func height(forWidth w: CGFloat) -> CGFloat {
+        #if arch(x86_64) || MODEL_AI
+        return 92 + statusHeight(w) + 6
+        #else
+        return 86
+        #endif
+    }
     private let placeholder = "What should it do? e.g. \u{201C}make it shorter\u{201D}"
 
     override init(frame: NSRect) {
@@ -115,6 +164,13 @@ final class ClipWriteBox: NSView {
         pasteResult.action = { [weak self] in self?.onPasteResult?() }
         pasteResult.isHidden = true
         addSubview(pasteResult)
+        #if arch(x86_64) || MODEL_AI
+        send.action = { [weak self] in guard let self else { return }; if self.busy { self.onStop?() } else { self.onSend?() } }
+        modelButton.action = { [weak self] in if let self { self.onPickModel?(self.modelButton) } }
+        actionsButton.action = { [weak self] in if let self { self.onPickAction?(self.actionsButton) } }
+        addSubview(modelButton)
+        addSubview(actionsButton)
+        #endif
         applyTheme()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -127,6 +183,10 @@ final class ClipWriteBox: NSView {
         send.theme = theme
         closeButton.theme = theme
         pasteResult.theme = theme
+        #if arch(x86_64) || MODEL_AI
+        modelButton.theme = theme
+        actionsButton.theme = theme
+        #endif
         needsDisplay = true
     }
 
@@ -140,6 +200,11 @@ final class ClipWriteBox: NSView {
         send.frame = NSRect(x: b.maxX - 34, y: b.minY + 3, width: 30, height: 28)
         let pw = pasteResult.preferredWidth
         pasteResult.frame = NSRect(x: bounds.width - pw, y: b.maxY + 2, width: pw, height: 24)
+        #if arch(x86_64) || MODEL_AI
+        pasteResult.frame.origin.y = b.maxY + 30
+        modelButton.frame = NSRect(x: 0, y: b.maxY + 3, width: modelButton.preferredWidth, height: 26)
+        actionsButton.frame = NSRect(x: modelButton.frame.maxX + 2, y: b.maxY + 3, width: actionsButton.preferredWidth, height: 26)
+        #endif
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -155,10 +220,19 @@ final class ClipWriteBox: NSView {
             theme.accent.setFill()
             NSRect(x: boxRect.minX + 1, y: boxRect.maxY - 2, width: boxRect.width - 2, height: 2).fill()
         }
+        #if arch(x86_64) || MODEL_AI
+        // Line 3 is the model and the saved actions; then progress, a problem, a remark or the hint (wrapped).
+        let r = NSRect(x: 2, y: boxRect.maxY + 34, width: statusWidth(bounds.width), height: statusHeight(bounds.width))
+        let ps = NSMutableParagraphStyle()
+        ps.lineBreakMode = busy ? .byTruncatingTail : .byWordWrapping
+        let color = status != nil && !busy ? (theme.dark ? NSColor(hex: 0xFF99A4) : NSColor(hex: 0xC42B1C)) : theme.secondary
+        (line as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: Fluent.font(11.5), .foregroundColor: color, .paragraphStyle: ps])
+        #else
         // Line 3: status or hint.
         let line = status ?? (busy ? "Writing\u{2026}" : "Result goes in a new tile at the top; Enter again retries.")
         let lineW = bounds.width - 4 - (hasResult ? pasteResult.preferredWidth + 6 : 0)
         drawText(line, in: NSRect(x: 2, y: boxRect.maxY + 6, width: lineW, height: 18), font: Fluent.font(11.5),
                  color: status != nil && !busy ? NSColor.systemRed : theme.secondary)
+        #endif
     }
 }

@@ -99,6 +99,12 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         }
         writeBox.isHidden = true
         addSubview(writeBox)
+        #if arch(x86_64) || MODEL_AI
+        writeBox.onStop = { [weak self] in self?.stopWrite() }
+        writeBox.onPickModel = { [weak self] in self?.showModels(below: $0) }
+        writeBox.onPickAction = { [weak self] in self?.showActions(below: $0) }
+        NotificationCenter.default.addObserver(self, selector: #selector(aiConfigChanged), name: .aiConfigChanged, object: nil)
+        #endif
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -192,8 +198,9 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         }
         writeBox.isHidden = !writeActive
         if writeActive {
-            writeBox.frame = NSRect(x: 10, y: y, width: w - 20, height: ClipWriteBox.height)
-            y += ClipWriteBox.height + 2
+            let h = writeBox.height(forWidth: w - 20)
+            writeBox.frame = NSRect(x: 10, y: y, width: w - 20, height: h)
+            y += h + 2
         }
         headerY = y
         for b in selectButtons { b.isHidden = !selectMode }
@@ -454,7 +461,13 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        if (obj.object as AnyObject?) === writeBox.field { writeBox.status = nil; return }
+        if (obj.object as AnyObject?) === writeBox.field {
+            writeBox.status = nil
+            #if arch(x86_64) || MODEL_AI
+            writeBox.note = nil
+            #endif
+            return
+        }
         query = searchBox.field.stringValue
         reloadData()
         list.focusedID = list.items.first?.id
@@ -464,7 +477,11 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         if control === writeBox.field {
             switch sel {
             case #selector(NSResponder.insertNewline(_:)): submitWrite(); return true
-            case #selector(NSResponder.cancelOperation(_:)): closeWrite(); return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                #if arch(x86_64) || MODEL_AI
+                if writeBox.busy { stopWrite(); return true }
+                #endif
+                closeWrite(); return true
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): focus = .list; return true
             default: return false
             }
@@ -538,6 +555,16 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
     /// Opens the Write box. It always works on the selected tile (`source` selects that tile first).
     func openWrite(source: ClipItem?) {
         guard ClipWriter.isOffered else { NSSound.beep(); return }
+        #if arch(x86_64) || MODEL_AI
+        // No model yet: straight to where one is set up.
+        if AIStore.shared.config.profiles.isEmpty {
+            onOpenSettings?()
+            MainWindowController.shared?.root.settings.scrollToCard(titled: AISettings.firstCard)
+            return
+        }
+        writeBox.modelName = writeProfile?.name ?? ""
+        writeBox.note = nil
+        #endif
         writeResultID = nil
         if searchActive { closeSearch() }
         if selectMode { setSelectMode(false) }
@@ -553,6 +580,9 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
     }
 
     func closeWrite() {
+        #if arch(x86_64) || MODEL_AI
+        if writeBox.busy { stopWrite() }
+        #endif
         writeActive = false
         list.writeMode = false
         list.writeSourceID = nil
@@ -596,6 +626,9 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
             NSSound.beep(); writeBox.status = "Select a text tile to work on."; return
         }
         if let why = ClipWriter.unavailableReason { NSSound.beep(); writeBox.status = why; return }
+        #if arch(x86_64) || MODEL_AI
+        writeWithModel(request, on: text)
+        #else
         writeBox.status = nil
         writeBox.busy = true
         DebugLog.write("ai: request \"\(request)\" on tile \(id): \"\(text.prefix(200))\"")
@@ -624,7 +657,128 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
                 self.writeBox.status = ClipWriter.message(for: error)
             }
         }
+        #endif
     }
+
+    #if arch(x86_64) || MODEL_AI
+    // MARK: Write on Intel Macs (a model the person set up)
+
+    /// The model picked in the box, or the main one.
+    private var writeProfile: AIProfile? {
+        let c = AIStore.shared.config
+        return c.profile(c.lastProfile) ?? c.profiles.first
+    }
+
+    @objc private func aiConfigChanged() {
+        writeBox.modelName = writeProfile?.name ?? ""
+        if writeActive && AIStore.shared.config.profiles.isEmpty { closeWrite() }
+    }
+
+    private func showModels(below view: NSView) {
+        let c = AIStore.shared.config
+        var items = c.profiles.map { p in
+            FluentMenuItem(glyph: nil, title: p.name, selected: p.id == writeProfile?.id) { AIStore.shared.update { $0.lastProfile = p.id } }
+        }
+        items.append(.separator)
+        items.append(FluentMenuItem(glyph: .settings, title: "Model Settings…") { [weak self] in
+            self?.onOpenSettings?()
+            MainWindowController.shared?.root.settings.scrollToCard(titled: AISettings.firstCard)
+        })
+        FluentMenu.show(items, below: view, dark: theme.dark)
+    }
+
+    private func showActions(below view: NSView) {
+        let items = AIStore.shared.config.actions.prefix(20).enumerated().map { i, a in
+            FluentMenuItem(glyph: nil, title: a.name, shortcut: i < 9 ? "\u{2318}\(i + 1)" : nil) { [weak self] in self?.runAction(a) }
+        }
+        guard !items.isEmpty else { writeBox.note = "There are no saved actions. Add one in Settings."; return }
+        FluentMenu.show(items, below: view, dark: theme.dark)
+    }
+
+    private func runAction(_ a: AIAction) {
+        guard !writeBox.busy else { return }
+        guard let id = writeSourceID, let item = store.item(id), let text = store.plainText(of: item), !text.isEmpty else {
+            NSSound.beep(); writeBox.status = "Select a text tile to work on."; return
+        }
+        writeWithModel(a.prompt, on: text, profile: a.model, temperature: a.temperature)
+    }
+
+    private func stopWrite() {
+        writeTask?.cancel()
+        writeTask = nil
+        writeBox.busy = false
+        writeBox.progress = nil
+        writeBox.note = "Stopped."
+        if writeActive { window?.makeFirstResponder(writeBox.field) }
+    }
+
+    private func writeWithModel(_ request: String, on text: String, profile: String = "", temperature: Double = AIRules.balanced) {
+        let c = AIStore.shared.config
+        let chain = c.chain(c.profile(profile) != nil ? profile : writeProfile?.id ?? "")
+        writeBox.status = nil
+        writeBox.note = nil
+        writeBox.progress = nil
+        writeBox.busy = true
+        let started = Date()
+        var latest = AIRunner.Progress(phase: .connecting)
+        func show(_ box: ClipWriteBox) {
+            let what: String
+            switch latest.phase {
+            case .connecting: what = "Connecting\u{2026}"
+            case .loading: what = "Loading the model\u{2026}"
+            case .thinking: what = "Thinking\u{2026}"
+            case .writing: what = "Writing\u{2026}"
+            }
+            let s = Int(Date().timeIntervalSince(started))
+            let clock = s < 60 ? "\(s) s" : String(format: "%d:%02d", s / 60, s % 60)
+            box.progress = "\(what) \(clock)  \(latest.preview.isEmpty ? latest.model : latest.preview)"
+        }
+        let clock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
+            if let self, self.writeBox.busy { show(self.writeBox) } else { t.invalidate() }
+        }
+        writeTask = Task { @MainActor [weak self] in
+            defer { clock.invalidate() }
+            do {
+                let r = try await AIRunner.transform(chain: chain, instruction: request, text: text, temperature: temperature) { p in
+                    latest = p
+                    if let self, self.writeBox.busy { show(self.writeBox) }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.writeBox.busy = false
+                // A new tile at the top of history; the clipboard itself isn't changed, and the selection stays on the
+                // original tile, so pressing Enter again retries the same text.
+                let snap = ClipSnapshot(items: [[.init(type: .string, data: Data(r.text.utf8))]])
+                if let added = self.store.add(snap, sourceApp: Bundle.main.bundleIdentifier) {
+                    self.writeResultID = added.id
+                    self.scroll.contentView.scroll(to: .zero)
+                    self.list.layoutVisible()
+                }
+                self.writeBox.note = r.note.isEmpty ? nil : r.note
+                guard self.writeActive else { return }
+                self.window?.makeFirstResponder(self.writeBox.field)
+                self.writeBox.field.currentEditor()?.selectAll(nil)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.writeBox.busy = false
+                self.writeBox.status = error.localizedDescription
+            }
+        }
+    }
+    #endif
+
+    #if arch(x86_64) || MODEL_AI
+    /// Sample states of the AI box, for pictures.
+    func showSampleWrite(_ state: String) {
+        if state.contains("live") {     // a real request, to the pretend server in tests/fake-ai.py
+            AIStore.shared.update { $0.profiles[0].endpoint = "http://localhost:18434/v1"; $0.profiles[0].model = "fake-model" }
+            writeBox.field.stringValue = "shout"
+            submitWrite()
+        }
+        if state.contains("busy") { writeBox.busy = true; writeBox.progress = "Writing\u{2026} 3 s  \u{2026}the launch is on track for March 4" }
+        if state.contains("error") { writeBox.status = "\u{201C}Qwen3 8B on my server\u{201D} can't be used. Nothing is answering at 192.168.0.20:11434. Check the port, that the AI server is running there, and that it accepts connections from other computers (Ollama, for example, needs OLLAMA_HOST=0.0.0.0)." }
+        if state.contains("result") { writeResultID = store.items.first?.id; writeBox.note = "\u{201C}Qwen3 8B on my server\u{201D} couldn't be used, so \u{201C}Qwen3 1.7B\u{201D} answered." }
+    }
+    #endif
 
     // MARK: Typing to search
 
@@ -760,6 +914,13 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         if mods == .command, event.charactersIgnoringModifiers == "f", window?.isKeyWindow == true {
             openSearch(); return true
         }
+        #if arch(x86_64) || MODEL_AI
+        // The saved actions, while the AI box is open.
+        if mods == .command, writeActive, window?.isKeyWindow == true, let n = Int(event.charactersIgnoringModifiers ?? ""),
+           (1...9).contains(n), n <= AIStore.shared.config.actions.count {
+            runAction(AIStore.shared.config.actions[n - 1]); return true
+        }
+        #endif
         return super.performKeyEquivalent(with: event)
     }
 
@@ -772,6 +933,9 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
 
     private func escape() {
         if FluentMenu.isOpen { FluentMenu.dismiss(); return }
+        #if arch(x86_64) || MODEL_AI
+        if writeActive && writeBox.busy { stopWrite(); return }
+        #endif
         if writeActive { closeWrite(); return }
         if selectMode { setSelectMode(false); return }
         if searchActive { closeSearch(); return }

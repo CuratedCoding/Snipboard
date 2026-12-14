@@ -40,6 +40,18 @@ BUILD="$(date +%Y%m%d.%H%M)"
 /usr/libexec/PlistBuddy -c "Set CFBundleVersion $BUILD" "$NEW/Contents/Info.plist"
 printf 'APPL????' > "$NEW/Contents/PkgInfo"
 
+# The engine for the built-in AI model, which only Intel Macs use (made by ai-engine/build-engine.sh).
+ENGINE="ai-engine/x86_64"
+if ! lipo "$BIN" -verify_arch x86_64; then
+    :
+elif [ -x "$ENGINE/llama-server" ]; then
+    mkdir -p "$NEW/Contents/Helpers"
+    cp "$ENGINE/llama-server" "$NEW/Contents/Helpers/llama-server"
+    cp "$ENGINE/llama.cpp-LICENSE" "$NEW/Contents/Resources/llama.cpp-LICENSE"
+else
+    echo "note: no AI engine (see ai-engine/build-engine.sh), so on Intel Macs the built-in AI model is left out of this build"
+fi
+
 # Siri / Shortcuts metadata (App Intents): macOS only finds the app's intents and on-screen entities through
 # Contents/Resources/Metadata.appintents, generated from the compiler's constant-value output by a tool that ships
 # with Xcode (not the Command Line Tools). Skipped, with a note, when Xcode isn't installed.
@@ -89,5 +101,6 @@ echo "Built $APP ($(lipo -archs "$APP/Contents/MacOS/$NAME")) and dist/$NAME-$VE
 SRC="dist/$NAME-$VERSION-source"
 mkdir -p "$SRC"
 rsync -a --delete --exclude '.DS_Store' Package.swift Info.plist make-app.sh README.md Sources tests "$SRC/"
+mkdir -p "$SRC/ai-engine" && cp ai-engine/build-engine.sh "$SRC/ai-engine/"
 (cd dist && ditto -c -k --keepParent "$NAME-$VERSION-source" "$NAME-$VERSION-source.zip")
 echo "Source folder: $SRC (and $SRC.zip)"

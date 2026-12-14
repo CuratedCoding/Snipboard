@@ -62,9 +62,21 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                     view.selectionChanged()
                 }
                 if s.contains("search") { view.openSearch(); view.searchFor("report") }
+                #if arch(x86_64) || MODEL_AI
+                if s.contains("write") {
+                    _ = AISettings.sampleWindow("")
+                    view.prepareForShow(); view.openWrite(source: nil); view.showSampleWrite(s)
+                }
+                #else
                 if s.contains("write") { view.openWrite(source: nil) }
+                #endif
                 view.layoutSubtreeIfNeeded()
             }
+        #if arch(x86_64) || MODEL_AI
+        case let s where s.hasPrefix("ai-"):
+            win = NSWindow(contentViewController: AISettings.sampleWindow(String(s.dropFirst(3))))
+            win.appearance = NSAppearance(named: .aqua)
+        #endif
         case "extractor", "extractor-back":
             win = demoWindow(size: NSSize(width: 700, height: 240)) { v in
                 let t = ExtractorToolbar()
@@ -87,7 +99,13 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
             case "settings-tall":
                 c.showSettings()
                 win.setContentSize(NSSize(width: 560, height: 790))
+                #if arch(x86_64) || MODEL_AI
+                _ = AISettings.sampleWindow("")
+                win.setContentSize(NSSize(width: 560, height: 790))
+                c.root.settings.scrollToCard(titled: AISettings.firstCard)
+                #else
                 c.root.settings.scrollToCard(titled: "AI button (Apple Intelligence)")
+                #endif
             case "mainclip":
                 ClipboardFeature.shared.testMode = true
                 ClipboardFeature.shared.accessibilityNoticeDismissed = true

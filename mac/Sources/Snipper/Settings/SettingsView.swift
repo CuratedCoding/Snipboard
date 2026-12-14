@@ -38,6 +38,9 @@ final class SettingsView: NSView {
         }
         doc.addSubview(backButton)
         reload()
+        #if arch(x86_64) || MODEL_AI
+        NotificationCenter.default.addObserver(forName: .aiConfigChanged, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
+        #endif
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -164,6 +167,7 @@ final class SettingsView: NSView {
                 }
             }, below: anchor, alignLeft: false)
         })
+        #if !(arch(x86_64) || MODEL_AI)     // Intel Macs have an AI section of their own below
         let aiProblem = ClipWriter.unavailableReason
         r.append(SettingsCard.toggle("AI button (Apple Intelligence)",
             (aiProblem == nil
@@ -171,6 +175,7 @@ final class SettingsView: NSView {
                 : "\(aiProblem!) The button stays in the clipboard, grayed out. Turn this off to hide it.")
                 + "\n" + ClipWriter.requirements,
             s.clipboardShowIntelligence) { [weak self] v in s.clipboardShowIntelligence = v; self?.refresh() })
+        #endif
         r.append(SettingsCard.toggle("Ask before clearing all history", "Clear Entire History removes pinned items too.",
                                      s.clipboardConfirmClear) { s.clipboardConfirmClear = $0 })
         let excluded = s.clipboardExcludedApps
@@ -198,6 +203,10 @@ final class SettingsView: NSView {
                 if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security") { NSWorkspace.shared.open(u) }
             })
         }
+
+        #if arch(x86_64) || MODEL_AI
+        r += AISettings.cards { [weak self] in self?.refresh() }
+        #endif
 
         r.append(SectionHeader("Behavior"))
         r.append(SettingsCard.toggle("Hold \u{2318}Q to quit", "A quick \u{2318}Q (or Quit in the Dock) only hides \(AppInfo.name), so its shortcuts keep working. Hold \u{2318}Q to quit.",

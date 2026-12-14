@@ -5,7 +5,7 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 - **Clipboard:** a floating panel with everything you've copied. Search it, pin items, paste several in order, or paste as plain text.
 - **Snips:** capture a rectangle, window, freeform shape or the whole screen, then mark it up, crop it and share it.
 - **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
-- **AI (optional):** rewrite copied text. The Mac version uses Apple Intelligence. The Linux version uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
+- **AI (optional):** rewrite copied text. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
 
 | | Folder | Written in | Version |
 |---|---|---|---|
@@ -23,8 +23,9 @@ Copyright (C) 2026 CuratedCoding
 ## Credits
 
 - **Text Extractor** is adapted from [Microsoft PowerToys](https://github.com/microsoft/PowerToys) (MIT License).
-- The snipping tools follow the look and behaviour of the Windows Snipping Tool, and the Linux AI box is inspired by PowerToys Advanced Paste.
-- The Linux version also builds on Qt, CXX-Qt, llama.cpp, PaddleOCR, RapidOCR, ONNX Runtime and Tesseract.
+- The snipping tools follow the look and behaviour of the Windows Snipping Tool, and the AI box on Linux and Intel Macs is inspired by PowerToys Advanced Paste.
+- The built-in AI model on Linux and Intel Macs runs on llama.cpp.
+- The Linux version also builds on Qt, CXX-Qt, PaddleOCR, RapidOCR, ONNX Runtime and Tesseract.
 
 Full notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
