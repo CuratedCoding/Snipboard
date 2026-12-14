@@ -1,0 +1,31 @@
+# SnipBoard
+
+A clipboard history, snipping tool and text extractor in one app, for macOS and Linux.
+
+- **Clipboard:** a floating panel with everything you've copied. Search it, pin items, paste several in order, or paste as plain text.
+- **Snips:** capture a rectangle, window, freeform shape or the whole screen, then mark it up, crop it and share it.
+- **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
+- **AI (optional):** rewrite copied text. The Mac version uses Apple Intelligence. The Linux version uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
+
+| | Folder | Written in | Version |
+|---|---|---|---|
+| macOS 14 or later | [`mac`](mac) | Swift | 2.0.0 |
+| Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.9.3 |
+
+The Linux version hasn't been tested on other distributions, desktops or Wayland yet. Each folder's README explains how to build it.
+
+## License
+
+SnipBoard is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes with no warranty.
+
+Copyright (C) 2026 CuratedCoding
+
+## Credits
+
+- **Text Extractor** is adapted from [Microsoft PowerToys](https://github.com/microsoft/PowerToys) (MIT License).
+- The snipping tools follow the look and behaviour of the Windows Snipping Tool, and the Linux AI box is inspired by PowerToys Advanced Paste.
+- The Linux version also builds on Qt, CXX-Qt, llama.cpp, PaddleOCR, RapidOCR, ONNX Runtime and Tesseract.
+
+Full notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+SnipBoard is an independent project. It is not affiliated with, sponsored by or endorsed by Microsoft, Apple or the other projects named here. Their names are trademarks of their owners.

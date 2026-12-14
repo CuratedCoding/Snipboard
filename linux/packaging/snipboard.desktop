@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=SnipBoard
+GenericName=Clipboard history
+Comment=Clipboard history and snips
+Exec=snipboard
+Icon=snipboard
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;history;paste;snip;screenshot;
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Settings
+Exec=snipboard --settings

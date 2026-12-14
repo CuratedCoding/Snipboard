@@ -1,0 +1,201 @@
+import AppKit
+
+/// `--screenshot <file.png>`: opens the main window (or a chosen state), lets it draw ~120 frames,
+/// writes the window's picture as a PNG at 1x scale and exits. Needs no Screen Recording permission.
+final class ScreenshotRunner: NSObject, NSApplicationDelegate {
+    let output: String
+    let state: String
+    private var window: NSWindow?
+    private var frames = 0
+
+    init(output: String, state: String) {
+        self.output = output
+        self.state = state
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let win: NSWindow
+        switch state {
+        case "toolbar":
+            win = demoWindow(size: NSSize(width: 498, height: 239)) { v in
+                let c = CaptureCoordinator.shared
+                c.mode = AppSettings.shared.snipMode
+                c.kind = .snip
+                let bar = OverlayToolbarView(coordinator: c)
+                bar.frame = NSRect(x: 74, y: 7, width: bar.preferredSize.width, height: bar.preferredSize.height)
+                v.addSubview(bar)
+            }
+        case "toast":
+            let img = sampleImage()
+            let (t, d) = ToastWindow.lines(for: .saved)
+            let heroH = min(180, 364 * CGFloat(img.height) / CGFloat(img.width))
+            let h = heroH + 40 + 56 + 48
+            win = demoWindow(size: NSSize(width: 404, height: h + 40)) { v in
+                let tv = ToastWindow.ToastView(frame: NSRect(x: 20, y: 20, width: 364, height: h))
+                tv.title = t; tv.detail = d; tv.image = img; tv.heroH = heroH; tv.button = "Markup and share"
+                v.addSubview(tv)
+            }
+        case let s where s.hasPrefix("clipboard"):
+            AppSettings.shared.theme = s.contains("dark") ? .dark : .light
+            ClipboardFeature.shared.testMode = true
+            ClipboardFeature.shared.accessibilityNoticeDismissed = true
+            ClipboardFeature.shared.pasteboardNoticeDismissed = true
+            ClipSelfTest.populateSamples(ClipStore.shared, image: sampleImage())
+            win = demoWindow(size: NSSize(width: 400, height: 720)) { v in
+                let view = ClipboardView(presentation: .floating, theme: .floating())
+                let f = NSRect(x: 20, y: 20, width: 360, height: 680)
+                let bg = NSView(frame: f)
+                bg.wantsLayer = true
+                bg.layer?.cornerRadius = 10
+                bg.layer?.backgroundColor = (s.contains("dark") ? NSColor(hex: 0x202020) : NSColor(hex: 0xF3F3F3)).cgColor
+                bg.layer?.borderWidth = 1
+                bg.layer?.borderColor = NSColor(white: s.contains("dark") ? 1 : 0, alpha: 0.1).cgColor
+                v.addSubview(bg)
+                view.frame = f
+                v.addSubview(view)
+                view.prepareForShow()
+                if s.contains("select") {
+                    view.setSelectMode(true)
+                    let ids = view.list.items.map { $0.id }
+                    for i in [2, 0, 3] where i < ids.count { view.list.selection.toggle(ids[i]) }
+                    view.list.refreshTiles()
+                    view.selectionChanged()
+                }
+                if s.contains("search") { view.openSearch(); view.searchFor("report") }
+                if s.contains("write") { view.openWrite(source: nil) }
+                view.layoutSubtreeIfNeeded()
+            }
+        case "extractor", "extractor-back":
+            win = demoWindow(size: NSSize(width: 700, height: 240)) { v in
+                let t = ExtractorToolbar()
+                t.showsBack = state == "extractor-back"
+                let s = t.preferredSize
+                t.frame = NSRect(x: (700 - s.width) / 2, y: 12, width: s.width, height: s.height)
+                v.addSubview(t)
+            }
+        default:
+            let c = MainWindowController.make()
+            MainWindowController.shared = c
+            win = c.window!
+            switch state {
+            case "record":
+                AppSettings.shared.captureKind = .record
+                c.root.setPage(.landing)
+            case "settings":
+                win.setContentSize(NSSize(width: 500, height: 830))
+                c.showSettings()
+            case "settings-tall":
+                c.showSettings()
+                win.setContentSize(NSSize(width: 560, height: 790))
+                c.root.settings.scrollToCard(titled: "AI button (Apple Intelligence)")
+            case "mainclip":
+                ClipboardFeature.shared.testMode = true
+                ClipboardFeature.shared.accessibilityNoticeDismissed = true
+                ClipboardFeature.shared.pasteboardNoticeDismissed = true
+                ClipSelfTest.populateSamples(ClipStore.shared, image: sampleImage())
+                win.setContentSize(NSSize(width: 620, height: 700))
+                c.toggleClipboard()
+                win.setContentSize(NSSize(width: 620, height: 700))
+            case "editor":
+                win.setContentSize(NSSize(width: 1000, height: 640))
+                c.root.editor.load(image: sampleImage(), pointScale: 2)
+                c.root.setPage(.editor)
+                c.root.editor.selectTool(.pen)
+            default:
+                AppSettings.shared.captureKind = .snip
+                c.showLanding()
+            }
+            if ["modemenu", "delaymenu", "moremenu"].contains(state) {
+                win.setContentSize(NSSize(width: 518, height: 260))
+                c.root.layoutSubtreeIfNeeded()
+                let tb = c.root.toolbar
+                let items: [FluentMenuItem]
+                let anchor: NSView
+                switch state {
+                case "modemenu":
+                    anchor = tb.snipModeButton
+                    items = SnipMode.allCases.map { FluentMenuItem(glyph: $0.glyph, title: $0.title, selected: $0 == AppSettings.shared.snipMode) }
+                case "delaymenu":
+                    anchor = tb.delayButton
+                    items = snipDelays.map { FluentMenuItem(glyph: delayGlyph($0), title: delayTitle($0), selected: $0 == AppSettings.shared.snipDelay) }
+                default:
+                    anchor = tb.moreButton
+                    items = [FluentMenuItem(glyph: .folderOpen, title: "Open file", shortcut: "Ctrl+O"), FluentMenuItem(glyph: .settings, title: "Settings")]
+                }
+                let m = FluentMenu.MenuView(items: items)
+                let size = m.fittingSize
+                let a = c.root.convert(anchor.bounds, from: anchor)
+                let x = state == "moremenu" ? a.maxX - size.width + 6 : a.minX - 2
+                m.frame = NSRect(x: x, y: a.maxY + 4, width: size.width, height: size.height)
+                c.root.addSubview(m)
+            }
+        }
+        window = win
+        win.setFrameOrigin(NSPoint(x: 80, y: 80))
+        win.orderFront(nil)
+        // ~120 frames at 60 Hz.
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] t in
+            guard let self else { return }
+            self.frames += 1
+            win.contentView?.needsDisplay = true
+            if self.frames >= 120 { t.invalidate(); self.save() }
+        }
+    }
+
+    private func demoWindow(size: NSSize, build: (NSView) -> Void) -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        let v = DemoBackground(frame: NSRect(origin: .zero, size: size))
+        w.contentView = v
+        build(v)
+        return w
+    }
+
+    private func save() {
+        guard let view = window?.contentView else { exit(1) }
+        view.layoutSubtreeIfNeeded()
+        let b = view.bounds
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width), pixelsHigh: Int(b.height), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { exit(1) }
+        rep.size = b.size
+        view.cacheDisplay(in: b, to: rep)
+        let url = URL(fileURLWithPath: output)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let data = rep.representation(using: .png, properties: [:]), (try? data.write(to: url)) != nil else {
+            FileHandle.standardError.write("could not write \(output)\n".data(using: .utf8)!)
+            exit(1)
+        }
+        print("saved \(output) (\(Int(b.width))x\(Int(b.height)))")
+        if let suite = AppSettings.ephemeralSuite { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        if let tmp = ClipStore.rootOverride, tmp.path.hasPrefix(FileManager.default.temporaryDirectory.path) { try? FileManager.default.removeItem(at: tmp) }
+        exit(0)
+    }
+
+    /// A made-up capture (a small text editor window) for showing the editor state.
+    private func sampleImage() -> CGImage {
+        let w = 1200, h = 760
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let g = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = g
+        NSGradient(starting: NSColor(hex: 0x5B8DB8), ending: NSColor(hex: 0xB9D3E6))!.draw(in: NSRect(x: 0, y: 0, width: w, height: h), angle: 90)
+        let card = NSRect(x: 120, y: 90, width: 960, height: 580)
+        NSColor.white.setFill(); NSBezierPath(roundedRect: card, xRadius: 16, yRadius: 16).fill()
+        NSColor(hex: 0xF3F3F3).setFill(); NSBezierPath(rect: NSRect(x: card.minX, y: card.maxY - 64, width: card.width, height: 48)).fill()
+        let code = ["func greet(name: String) -> String {", "    return \"Hello, \\(name)!\"", "}", "", "let path = \"/Users/demo/Documents/report-2026.txt\""]
+        for (i, l) in code.enumerated() {
+            (l as NSString).draw(at: NSPoint(x: card.minX + 48, y: card.maxY - 130 - CGFloat(i) * 44),
+                                 withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 28, weight: .regular), .foregroundColor: NSColor(hex: 0x1A1A1A)])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()!
+    }
+
+    /// Dark blurred-desktop look behind the overlay toolbar.
+    private final class DemoBackground: NSView {
+        override var isFlipped: Bool { true }
+        override func draw(_ dirtyRect: NSRect) {
+            NSGradient(colors: [NSColor(hex: 0x2A3440), NSColor(hex: 0x3A4652), NSColor(hex: 0x262E36)])!.draw(in: bounds, angle: 70)
+        }
+    }
+}

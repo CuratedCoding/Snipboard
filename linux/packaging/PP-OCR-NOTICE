@@ -1,0 +1,11 @@
+SnipBoard reads text with PP-OCRv6 small, from PaddleOCR (https://github.com/PaddlePaddle/PaddleOCR).
+Copyright (c) PaddlePaddle Authors. Licensed under the Apache License, Version 2.0.
+
+  /usr/share/snipboard/ocr/PP-OCRv6_small_det.onnx   finds the text
+  /usr/share/snipboard/ocr/PP-OCRv6_small_rec.onnx   reads it
+  /usr/share/snipboard/ocr/characters.txt            the characters it knows (from the model's inference.yml)
+
+The model files are unchanged, from https://huggingface.co/PaddlePaddle. The steps round them in SnipBoard follow
+PaddleOCR and RapidOCR (https://github.com/RapidAI/RapidOCR, Apache License 2.0).
+
+The licence is in /usr/share/common-licenses/Apache-2.0 on Debian.

@@ -1,0 +1,36 @@
+=== terminal 
+$ ls -la ~/Projects/snip-tool
+drwxr-XT-x 12 alex staff 384 Nov 8 18:43
+1 alex staff 1024 Nov Nov 8 18:41 config.json
+$ grep -In "TODO:" SIc/ wc -1
+42
+$ export PATH=/usr/local/bin:$PATH && echo $HOME
+=== terminal --technical
+$ ls -la ~/Projects/snip-tool
+drwxr-Xr-x  12 alex  staff  384 Nov 8 18:43 •
+—IW-I--I--   1 alex staff 1024 Nov Nov  8 18:41 config.json
+$ grep -In "TODO:" SIc/   wc -1
+      42
+$ export PATH=/usr/local/bin:$PATH && echo $HOME
+=== code 
+func parse(_ input: String) > [Int] {
+guard !input.isEmpty else { return [] }
+return input.split(separator: ",").compactMap { Int($0) }
+}
+
+let url = URL(fileURLWithPath: "/tmp/data_v2.csv")
+=== code --technical
+func parse(_ input: String) > [Int] {
+    guard !input.isEmpty else { return [] }
+    return input.split(separator: ",").compactMap { Int($0) }
+}
+
+let url = URL(fileURLWithPath: "/tmp/data_v2.csv")
+=== prose 
+The quick brown fox jumps over the lazy dog.
+Prices rose 3.5% in Q3 (see report #42); totals: $1,299.99!
+Email: jane.doe@example.com, phone +1 (555) 010-2030.
+=== prose --technical
+The quick brown fox jumps over the lazy dog.
+Prices rose 3.5% in Q3 (see report #42); totals: $1,299.99!
+Email: jane.doe@example.com, phone +1 (555) 010-2030.

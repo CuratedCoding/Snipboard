@@ -1,0 +1,61 @@
+[package]
+name = "snipboard"
+version = "0.9.3"
+edition = "2021"
+description = "Clipboard history and snips: the Linux version of SnipBoard"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/CuratedCoding/Snipboard"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+[profile.release]
+strip = true
+
+[package.metadata.deb]
+maintainer = "CuratedCoding <curatedcoding@users.noreply.github.com>"
+copyright = "2026 CuratedCoding"
+license-file = ["../LICENSE", "0"]
+section = "utils"
+priority = "optional"
+extended-description = "SnipBoard keeps a clipboard history and a board of snips and screenshots. It records the clipboard history and opens it in a floating clipboard panel (Windows key + Shift + V), takes snips of the screen with the snipping toolbar (Windows key + Shift + S) and marks them up in the editor, and copies the text in any area of the screen with Text Extractor (Windows key + Shift + T), read on this computer by PP-OCRv6 (PaddleOCR, Apache 2.0 licence), with Tesseract for the languages it doesn't cover. Its AI box rewrites a tile's text with a model you choose: on this computer (Ollama, LM Studio), on another computer, or an online service, with answers streamed and thinking switched off per model, or with its built-in model, which runs on this computer with no server (the engine is a bundled build of llama.cpp, MIT licence; the model is downloaded on first use). It starts hidden at login, with a tray icon and a Settings window."
+# $auto adds the C++/Qt libraries the program links to. The QML modules are
+# loaded at run time, so they must be listed here by hand.
+depends = "$auto, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, qml6-module-qtquick-shapes, qml6-module-qtquick-effects, qml6-module-qtquick-dialogs, tesseract-ocr, tesseract-ocr-eng, libonnxruntime1.21"
+assets = [
+    ["target/release/snipboard", "usr/bin/", "755"],
+    ["packaging/snipboard.desktop", "usr/share/applications/", "644"],
+    ["packaging/ai-help.html", "usr/share/snipboard/ai-help.html", "644"],
+    # The built-in model's engine: llama.cpp's server and its libraries (tools/build-llama.sh builds them).
+    ["vendor/llama-dist/llama-server", "usr/lib/snipboard/llama/", "755"],
+    ["vendor/llama-dist/*.so*", "usr/lib/snipboard/llama/", "644"],
+    ["vendor/llama-dist/LICENSE", "usr/share/doc/snipboard/llama.cpp-LICENSE", "644"],
+    # The text reader's models (tools/get-ocr-models.sh downloads and checks them).
+    ["vendor/ppocr/PP-OCRv6_small_det.onnx", "usr/share/snipboard/ocr/", "644"],
+    ["vendor/ppocr/PP-OCRv6_small_rec.onnx", "usr/share/snipboard/ocr/", "644"],
+    ["vendor/ppocr/characters.txt", "usr/share/snipboard/ocr/", "644"],
+    ["../THIRD-PARTY-NOTICES.md", "usr/share/doc/snipboard/THIRD-PARTY-NOTICES.md", "644"],
+    ["packaging/PP-OCR-NOTICE", "usr/share/doc/snipboard/PP-OCR-NOTICE", "644"],
+    ["packaging/icons/snipboard-16.png", "usr/share/icons/hicolor/16x16/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-22.png", "usr/share/icons/hicolor/22x22/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-24.png", "usr/share/icons/hicolor/24x24/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-32.png", "usr/share/icons/hicolor/32x32/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-48.png", "usr/share/icons/hicolor/48x48/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-64.png", "usr/share/icons/hicolor/64x64/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-128.png", "usr/share/icons/hicolor/128x128/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-256.png", "usr/share/icons/hicolor/256x256/apps/snipboard.png", "644"],
+    ["packaging/icons/snipboard-512.png", "usr/share/icons/hicolor/512x512/apps/snipboard.png", "644"],
+]
