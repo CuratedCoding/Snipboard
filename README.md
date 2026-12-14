@@ -9,7 +9,7 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 
 | | Folder | Written in | Version |
 |---|---|---|---|
-| macOS 14 or later | [`mac`](mac) | Swift | 2.0.0 |
+| macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.0.0 |
 | Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.9.3 |
 
 The Linux version hasn't been tested on other distributions, desktops or Wayland yet. Each folder's README explains how to build it.

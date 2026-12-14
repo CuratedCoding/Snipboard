@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packages the app for installing on this Mac (name, id and version come from Info.plist):
 #   dist/<Name>.app               the app (release build, icon, signed with $SIGN_ID, or ad hoc)
+#                                 runs on both Apple chip and Intel Macs
 #   dist/<Name>-<version>.dmg     disk image: open it and drag the app to Applications
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,19 +9,31 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.pl
 NAME="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' Info.plist)"
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Info.plist)"
 
-swift build -c release
+# One app for both kinds of Mac: built for Intel (x86_64) and Apple chips (arm64), then joined. This Mac's own kind
+# is built last, so .build/release holds a program that runs here. ARCHS="arm64" builds for one kind only.
+WORK="$(mktemp -d)"
+HOST="$(uname -m)"
+ARCHS="${ARCHS:-x86_64 arm64}"
+SLICES=()
+for A in $(printf '%s\n' $ARCHS | grep -vx "$HOST" || true) $(printf '%s\n' $ARCHS | grep -x "$HOST" || true); do
+    swift build -c release --arch "$A"
+    cp "$(swift build -c release --arch "$A" --show-bin-path)/$NAME" "$WORK/$NAME-$A"
+    lipo "$WORK/$NAME-$A" -verify_arch "$A"
+    SLICES+=("$WORK/$NAME-$A")
+done
+BIN="$WORK/$NAME-universal"
+lipo -create "${SLICES[@]}" -output "$BIN"
 
 # Replace binaries with a fresh file (copying over a running/signed binary in place makes
 # macOS kill it on launch because its cached code signature no longer matches).
 place() { cp "$1" "$2.tmp.$$" && mv -f "$2.tmp.$$" "$2"; }
-place ".build/release/$NAME" "./$NAME"
+place "$BIN" "./$NAME"
 
 # Assemble a brand-new bundle every time (reusing an old one keeps its old date, and Finder then
 # keeps showing a stale, blank icon), then swap it into dist/.
-WORK="$(mktemp -d)"
 NEW="$WORK/$NAME.app"
 mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources"
-cp ".build/release/$NAME" "$NEW/Contents/MacOS/$NAME"
+cp "$BIN" "$NEW/Contents/MacOS/$NAME"
 cp Info.plist "$NEW/Contents/Info.plist"
 # Every build gets its own build number (date and time), shown in Settings › About, so you can tell builds apart.
 BUILD="$(date +%Y%m%d.%H%M)"
@@ -70,11 +83,11 @@ cp -R "$APP" "$WORK/dmg/"
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -volname "$NAME $VERSION" -srcfolder "$WORK/dmg" -ov -format UDZO "dist/$NAME-$VERSION.dmg" >/dev/null
 cp "dist/$NAME-$VERSION.dmg" "$NAME-$VERSION.dmg.tmp" && mv -f "$NAME-$VERSION.dmg.tmp" "$NAME-$VERSION.dmg"
-echo "Built $APP and dist/$NAME-$VERSION.dmg (copy: $NAME-$VERSION.dmg)"
+echo "Built $APP ($(lipo -archs "$APP/Contents/MacOS/$NAME")) and dist/$NAME-$VERSION.dmg (copy: $NAME-$VERSION.dmg)"
 
 # Source folder with everything needed to rebuild, plus a zip of it.
 SRC="dist/$NAME-$VERSION-source"
 mkdir -p "$SRC"
-rsync -a --delete --exclude '.DS_Store' Package.swift Info.plist make-app.sh BUILDING.md Sources tests "$SRC/"
+rsync -a --delete --exclude '.DS_Store' Package.swift Info.plist make-app.sh README.md Sources tests "$SRC/"
 (cd dist && ditto -c -k --keepParent "$NAME-$VERSION-source" "$NAME-$VERSION-source.zip")
 echo "Source folder: $SRC (and $SRC.zip)"
