@@ -355,6 +355,9 @@ Window {
                         aiResultId = rows.get(0).itemId
                         aiBox.status = "“Qwen3 8B on my server” couldn't be reached, so “Gemma 3 on this computer” answered."
                     }
+                } else if (engine.state === "clipboard-ai-request") {
+                    openAi(rows.get(1).itemId)
+                    aiBox.field.text = "fix the spelling and make it polite"
                 } else if (engine.state === "clipboard-search") {
                     openSearch()
                     searchBox.text = "report"

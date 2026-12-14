@@ -35,12 +35,34 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 tv.title = t; tv.detail = d; tv.image = img; tv.heroH = heroH; tv.button = "Markup and share"
                 v.addSubview(tv)
             }
+        case "show-capture", "show-extractor":
+            let screen = NSScreen.main!
+            let shot = DisplayShot(screen: screen, displayID: 0, image: ShowcaseArt.desktop(pixels: screen.frame.width * 2))
+            win = demoWindow(size: ShowcaseArt.size) { v in
+                let over: NSView, bar: NSView
+                if state == "show-capture" {
+                    let c = CaptureCoordinator.shared
+                    let o = SelectionOverlayView(shot: shot, windows: [], coordinator: c)
+                    o.showSample(selection: ShowcaseArt.chart)
+                    let t = OverlayToolbarView(coordinator: c)
+                    over = o; bar = t; bar.setFrameSize(t.preferredSize)
+                } else {
+                    let o = ExtractorView(shot: shot, controller: TextExtractorController.shared)
+                    o.showSample(selection: ShowcaseArt.paragraph.insetBy(dx: -8, dy: -6))
+                    let t = ExtractorToolbar()
+                    over = o; bar = t; bar.setFrameSize(t.preferredSize)
+                }
+                over.frame = v.bounds
+                v.addSubview(over)
+                bar.setFrameOrigin(NSPoint(x: (v.bounds.width - bar.frame.width) / 2, y: 16))
+                v.addSubview(bar)
+            }
         case let s where s.hasPrefix("clipboard"):
             AppSettings.shared.theme = s.contains("dark") ? .dark : .light
             ClipboardFeature.shared.testMode = true
             ClipboardFeature.shared.accessibilityNoticeDismissed = true
             ClipboardFeature.shared.pasteboardNoticeDismissed = true
-            ClipSelfTest.populateSamples(ClipStore.shared, image: sampleImage())
+            if s.contains("show") { ShowcaseArt.fillClipboard(ClipStore.shared) } else { ClipSelfTest.populateSamples(ClipStore.shared, image: sampleImage()) }
             win = demoWindow(size: NSSize(width: 400, height: 720)) { v in
                 let view = ClipboardView(presentation: .floating, theme: .floating())
                 let f = NSRect(x: 20, y: 20, width: 360, height: 680)
@@ -70,6 +92,7 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 #else
                 if s.contains("write") { view.openWrite(source: nil) }
                 #endif
+                if s.contains("show"), s.contains("write") { view.showSampleRequest("fix the spelling and make it polite", on: 1) }
                 view.layoutSubtreeIfNeeded()
             }
         #if arch(x86_64) || MODEL_AI
@@ -119,6 +142,13 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 c.root.editor.load(image: sampleImage(), pointScale: 2)
                 c.root.setPage(.editor)
                 c.root.editor.selectTool(.pen)
+            case "show-editor":
+                AppSettings.shared.autoCopyScreenshots = false     // the real clipboard isn't touched
+                win.setContentSize(NSSize(width: 1000, height: 640))
+                c.root.editor.load(image: ShowcaseArt.chartSnip(), pointScale: 2)
+                c.root.setPage(.editor)
+                c.root.editor.selectTool(.pen)
+                ShowcaseArt.markups.forEach { c.root.editor.add($0) }
             default:
                 AppSettings.shared.captureKind = .snip
                 c.showLanding()
@@ -172,7 +202,8 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
         guard let view = window?.contentView else { exit(1) }
         view.layoutSubtreeIfNeeded()
         let b = view.bounds
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width), pixelsHigh: Int(b.height), bitsPerSample: 8,
+        let scale = CGFloat(Double(argValue("--scale") ?? "") ?? 1)     // 2 makes pictures as sharp as a Retina screen
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * scale), pixelsHigh: Int(b.height * scale), bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { exit(1) }
         rep.size = b.size
         view.cacheDisplay(in: b, to: rep)

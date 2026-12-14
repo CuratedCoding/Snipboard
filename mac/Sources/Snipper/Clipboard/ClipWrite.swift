@@ -211,7 +211,10 @@ final class ClipWriteBox: NSView {
         // Line 1: what's being worked on.
         let head: String
         if let s = sourcePreview { head = "Selected tile: \u{201C}\(s)\u{201D}" } else { head = "Select a text tile to work on" }
-        drawText(head, in: NSRect(x: 2, y: 3, width: bounds.width - 34, height: 18), font: Fluent.font(12, .semibold), color: theme.text)
+        let one = NSMutableParagraphStyle()
+        one.lineBreakMode = .byTruncatingTail     // a long tile's text ends before the close button
+        (head.replacingOccurrences(of: "\n", with: " ") as NSString).draw(with: NSRect(x: 2, y: 4, width: bounds.width - 38, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: [.font: Fluent.font(12, .semibold), .foregroundColor: theme.text, .paragraphStyle: one])
         // Line 2: the field.
         let p = NSBezierPath(roundedRect: boxRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
         theme.fieldFill.setFill(); p.fill()

@@ -7,6 +7,42 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 - **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
 - **AI (optional):** rewrite copied text. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
 
+![Taking a snip: the screen dims, and the part you drag over stays bright](docs/images/mac-snip.png)
+
+## What it looks like
+
+### Clipboard
+
+<p>
+<img src="docs/images/mac-clipboard.png" width="32%" alt="The clipboard panel with text, a picture, a link and a file">
+<img src="docs/images/mac-clipboard-dark.png" width="32%" alt="The clipboard panel in dark mode">
+<img src="docs/images/mac-clipboard-select.png" width="32%" alt="Picking several items, numbered in the order they will be pasted">
+</p>
+
+Light and dark, and picking several items to paste in the order you choose.
+
+### Marking up a snip
+
+![The editor, with a highlighted title, a red box, an arrow and a note on a chart](docs/images/mac-editor.png)
+
+### Text Extractor
+
+![Dragging over a paragraph on the screen to copy its text](docs/images/mac-text-extractor.png)
+
+### AI
+
+<p>
+<img src="docs/images/mac-ai.png" width="32%" alt="The AI box on a Mac with an Apple chip">
+<img src="docs/images/mac-intel-ai.png" width="32%" alt="The AI box on an Intel Mac, with a model picker and saved actions">
+<img src="docs/images/linux-ai.png" width="32%" alt="The AI box on Linux, with a model picker and numbered actions">
+</p>
+
+On a Mac with an Apple chip, on an Intel Mac, and on Linux.
+
+The pictures are drawn by the app itself, with made-up contents.
+
+## Versions
+
 | | Folder | Written in | Version |
 |---|---|---|---|
 | macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.0.0 |

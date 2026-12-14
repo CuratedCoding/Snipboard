@@ -238,6 +238,9 @@ final class ExtractorView: NSView {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
+    /// A selection in progress, for pictures.
+    func showSample(selection: NSRect) { sel = selection; selecting = true; anchor = selection.origin; last = NSPoint(x: selection.maxX, y: selection.maxY) }
+
     func showError(_ msg: String) { error = msg; needsDisplay = true }
 
     private func spin() {

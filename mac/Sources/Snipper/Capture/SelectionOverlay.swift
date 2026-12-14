@@ -61,6 +61,9 @@ final class SelectionOverlayView: NSView {
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .cursorUpdate, .inVisibleRect], owner: self))
     }
 
+    /// A finished-looking selection, for pictures.
+    func showSample(selection: NSRect) { self.selection = selection }
+
     func modeChanged() {
         selection = nil; lasso = nil; hoverWindow = nil; hoverDesktop = false; dragStart = nil
         window?.invalidateCursorRects(for: self)

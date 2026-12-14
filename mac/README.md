@@ -8,6 +8,17 @@ The Intel version is built from the same code, but it hasn't been tested on an I
 
 Get the disk image for your Mac from [Releases](https://github.com/CuratedCoding/Snipboard/releases): **Apple-silicon** for an M1 or later, **Intel** for an Intel Mac. (Apple menu > About This Mac shows which chip you have.) Open it, drag SnipBoard to Applications, then follow [Opening it the first time](#opening-it-the-first-time).
 
+## Shortcuts
+
+| Keys | Opens |
+|---|---|
+| ⌥ + Shift + V | Clipboard history |
+| ⌥ + Shift + S | Snipping toolbar |
+| ⌥ + Shift + T | Text Extractor |
+| ⌥ + Shift + R | Screen recording |
+
+You can change them in Settings.
+
 ## Build
 
 Install Apple's command line tools (`xcode-select --install`) or Xcode, then run this in this folder:
@@ -48,6 +59,8 @@ Apple Intelligence doesn't run on Intel Macs, so the Intel version has its own A
 
 - **A model from a server:** Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible service, on the same Mac, on another computer or online. The text you work on is sent to that server. API keys are kept in your keychain.
 - **The built-in model:** a small model that runs on the Mac itself. You choose which one to download (563 MB or 1.28 GB), or use a GGUF file you already have. It takes texts up to about a page.
+
+<img src="../docs/images/mac-intel-ai-settings.png" width="545" alt="The AI section in Settings on an Intel Mac">
 
 In the clipboard's AI box you can pick the model, use your saved actions (⌘1 to ⌘9) and stop an answer with Esc. The Apple chip version doesn't contain any of this code.
 

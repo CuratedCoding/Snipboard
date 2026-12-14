@@ -268,6 +268,12 @@ bool file_icon_png(rust::Str path, bool multiple, std::uint32_t size, ReadBuf &o
 
 // The Mac screenshot mode's sample picture: a code card on a blue gradient.
 void sample_image_png(ReadBuf &out) {
+    // The README pictures (tools/shots.sh) bring their own sample picture.
+    QImage own(qEnvironmentVariable("SNIPBOARD_SHOWCASE"));
+    if (!own.isNull()) {
+        out.add(rust::Str("image/png"), bytes(toPng(own)));
+        return;
+    }
     QImage img(1200, 760, QImage::Format_ARGB32_Premultiplied);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);

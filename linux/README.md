@@ -2,6 +2,14 @@
 
 Built and tested on Debian 13 with KDE Plasma 6.3 on X11, on 64-bit Intel/AMD.
 
+<p>
+<img src="../docs/images/linux-clipboard.png" width="32%" alt="The clipboard panel on Linux">
+<img src="../docs/images/linux-clipboard-dark.png" width="32%" alt="The clipboard panel on Linux in dark mode">
+<img src="../docs/images/linux-ai.png" width="32%" alt="The AI box on Linux">
+</p>
+
+![The editor on Linux, with a chart open](../docs/images/linux-editor.png)
+
 ## Install
 
 Download the `.deb` from [Releases](https://github.com/CuratedCoding/Snipboard/releases), then run this in the folder it's in:

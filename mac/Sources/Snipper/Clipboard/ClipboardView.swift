@@ -766,6 +766,14 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
     }
     #endif
 
+    /// A request typed in the AI box for the tile at `index`, for pictures.
+    func showSampleRequest(_ request: String, on index: Int) {
+        guard index < store.items.count else { return }
+        list.focusedID = store.items[index].id
+        setWriteSource(store.items[index])
+        writeBox.field.stringValue = request
+    }
+
     #if arch(x86_64) || MODEL_AI
     /// Sample states of the AI box, for pictures.
     func showSampleWrite(_ state: String) {

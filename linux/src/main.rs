@@ -166,6 +166,27 @@ fn populate_samples(store: &mut ClipStore) {
         true
     })
     .unwrap_or_default();
+    if std::env::var_os("SNIPBOARD_SHOWCASE").is_some() {
+        // The README pictures: the same entries as the Mac app's.
+        let file = store.root.join("Spring launch budget.pdf");
+        let _ = std::fs::write(&file, b"%PDF-1.4");
+        let uri = format!("file://{}\r\n", file.display().to_string().replace(' ', "%20"));
+        for s in [
+            Snapshot::text("Pick up the name badges before 5 pm and email the venue about the projector"),
+            Snapshot { entries: vec![Entry { format: URI_LIST.into(), data: uri.into_bytes() }] },
+            Snapshot::text("https://www.example.com/spring-launch"),
+            Snapshot::text("Order 48217, ready on Friday"),
+            Snapshot { entries: vec![Entry { format: PNG.into(), data: png }] },
+            Snapshot::text("hey, cant make the meeting tmrw, can we push it to friday? also teh photos are late"),
+            Snapshot::text("pat@example.com"),
+        ] {
+            store.add(&s, None, None, Utc::now(), &qt_image_info);
+        }
+        if let Some(id) = store.items().iter().find(|i| i.preview == "pat@example.com").map(|i| i.id) {
+            store.pin(id);
+        }
+        return;
+    }
     let samples = [
         Snapshot::text("Pick up dry cleaning before 5 pm and email the venue about the projector"),
         Snapshot { entries: vec![Entry { format: URI_LIST.into(), data: uri.into_bytes() }] },
