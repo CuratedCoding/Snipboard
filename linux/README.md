@@ -2,6 +2,14 @@
 
 Built and tested on Debian 13 with KDE Plasma 6.3 on X11, on 64-bit Intel/AMD.
 
+## Install
+
+Download the `.deb` from [Releases](https://github.com/CuratedCoding/Snipboard/releases), then run this in the folder it's in:
+
+```bash
+sudo apt install ./snipboard_*.deb
+```
+
 ## Build
 
 You need Rust, `cargo-deb`, a C++ compiler, CMake, the Qt 6 development packages (base, declarative), ONNX Runtime's development package, and Python 3 with PyYAML. Run everything in this folder.

@@ -12,6 +12,18 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 | macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.0.0 |
 | Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.9.3 |
 
+## Install
+
+Download the package for your computer from [Releases](https://github.com/CuratedCoding/Snipboard/releases):
+
+| Your computer | File |
+|---|---|
+| Mac with an Apple chip (M1 or later) | `SnipBoard-…-Apple-silicon.dmg` |
+| Mac with an Intel processor | `SnipBoard-…-Intel.dmg` |
+| Debian 13 with KDE Plasma, 64-bit Intel/AMD | `snipboard_…_amd64.deb` |
+
+On a Mac, drag SnipBoard to Applications. The first time you open it, macOS blocks it until you [allow it](mac/README.md#opening-it-the-first-time). On Debian, run `sudo apt install ./snipboard_*.deb` in the folder you downloaded it to.
+
 The Linux version hasn't been tested on other distributions, desktops or Wayland yet. Each folder's README explains how to build it.
 
 ## License

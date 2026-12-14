@@ -32,7 +32,7 @@ fill "$SRC/ui/apps/chat/ui.h.in" "$GEN/ui.h"          # no web page
 fill "$SRC/ui/apps/chat/ui.cpp.in" "$GEN/ui.cpp"
 
 if [ "$ARCH" = x86_64 ]; then CPUFLAGS="-msse4.2 -mf16c -mfma -mbmi2 -mavx -mavx2"; CPUDIR=x86; else CPUFLAGS="-mcpu=apple-m1"; CPUDIR=arm; fi
-BASE="-arch $ARCH -mmacosx-version-min=14.0 -O3 -DNDEBUG -w -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE=600 -DGGML_SCHED_MAX_COPIES=4 -ffunction-sections -fdata-sections"
+BASE="-arch $ARCH -mmacosx-version-min=14.0 -O3 -DNDEBUG -w -ffile-prefix-map=$SRC=llama.cpp -ffile-prefix-map=$OBJ=obj -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE=600 -DGGML_SCHED_MAX_COPIES=4 -ffunction-sections -fdata-sections"
 INC="-I$GEN -I$SRC/ggml/include -I$SRC/include -I$SRC/vendor"
 JOBS="$OBJ/jobs"; : > "$JOBS"; N=0
 add() {  # add "<flags>" file...

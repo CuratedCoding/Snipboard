@@ -4,6 +4,10 @@ Needs macOS 14 or later, on a Mac with an Apple chip or an Intel processor. On a
 
 The Intel version is built from the same code, but it hasn't been tested on an Intel Mac yet.
 
+## Install
+
+Get the disk image for your Mac from [Releases](https://github.com/CuratedCoding/Snipboard/releases): **Apple-silicon** for an M1 or later, **Intel** for an Intel Mac. (Apple menu > About This Mac shows which chip you have.) Open it, drag SnipBoard to Applications, then follow [Opening it the first time](#opening-it-the-first-time).
+
 ## Build
 
 Install Apple's command line tools (`xcode-select --install`) or Xcode, then run this in this folder:
@@ -12,7 +16,7 @@ Install Apple's command line tools (`xcode-select --install`) or Xcode, then run
 ./make-app.sh
 ```
 
-It makes `dist/SnipBoard.app` and an installer disk image. The app runs on both Apple chip and Intel Macs; to build for one kind only, set `ARCHS="arm64"` or `ARCHS="x86_64"`. The build is signed ad hoc, so macOS may ask for permissions again after each rebuild. To avoid that, sign with a certificate from your keychain:
+It makes `dist/SnipBoard.app` for your Mac, and two installer disk images in `dist`: one for Macs with an Apple chip and one for Intel Macs. To make only one, set `ARCHS="arm64"` or `ARCHS="x86_64"`. The build is signed ad hoc, so macOS may ask for permissions again after each rebuild. To avoid that, sign with a certificate from your keychain:
 
 ```bash
 SIGN_ID="Your Certificate Name" ./make-app.sh
