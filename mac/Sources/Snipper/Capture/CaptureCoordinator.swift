@@ -33,7 +33,7 @@ final class CaptureCoordinator {
     }
 
     func begin(origin: CaptureOrigin, kind: CaptureKind, delay: Int) {
-        guard !isActive, ScreenRecorder.shared.state == .idle else { return }
+        guard !isActive, ScreenRecorder.shared.state == .idle, ScrollCaptureSession.current == nil else { return }
         // A shortcut pressed while Text Extractor is open switches the bar over to that tool.
         if TextExtractorController.shared.isActive {
             if origin == .hotkey { TextExtractorController.shared.switchToSnip(kind) }
@@ -199,6 +199,15 @@ final class CaptureCoordinator {
             self?.deliver(img, scale: shot.scale)
         }
         if overlay == nil { close(animated: true); deliver(img, scale: shot.scale) }
+    }
+
+    /// Scrolling: the frozen screen goes away and SnipBoard keeps picturing this area while the page scrolls.
+    func finishScrolling(shot: DisplayShot, rect: NSRect) {
+        let screen = shot.screen, scale = shot.scale
+        close(animated: false)
+        ScrollCaptureSession.start(screen: screen, localRect: rect, scale: scale) { [weak self] img in
+            if let img { self?.deliver(img, scale: scale) } else { self?.restoreMainWindow() }
+        }
     }
 
     func finishWindow(_ w: PickableWindow, shot: DisplayShot, localRect: NSRect) {

@@ -3,7 +3,7 @@
 A clipboard history, snipping tool and text extractor in one app, for macOS and Linux.
 
 - **Clipboard:** a floating panel with everything you've copied. Search it, pin items, paste several in order, or paste as plain text.
-- **Snips:** capture a rectangle, window, freeform shape or the whole screen, then mark it up, crop it and share it.
+- **Snips:** capture a rectangle, window, freeform shape or the whole screen, then mark it up, crop it and share it. On the Mac, a Scrolling snip keeps capturing while a page scrolls, for pages taller than the screen.
 - **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
 - **AI (optional):** rewrite copied text. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
 

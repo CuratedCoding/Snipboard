@@ -35,15 +35,24 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 tv.title = t; tv.detail = d; tv.image = img; tv.heroH = heroH; tv.button = "Markup and share"
                 v.addSubview(tv)
             }
-        case "show-capture", "show-extractor":
+        case "scroll-bar":
+            win = demoWindow(size: NSSize(width: 600, height: 96)) { v in
+                let b = ScrollBarView()
+                b.status = "Picture so far: 2,340 points tall. Keep scrolling, or click Done."
+                b.setFrameOrigin(NSPoint(x: 20, y: 20))
+                v.addSubview(b)
+            }
+        case "show-capture", "show-extractor", "show-scrolling":
             let screen = NSScreen.main!
             let shot = DisplayShot(screen: screen, displayID: 0, image: ShowcaseArt.desktop(pixels: screen.frame.width * 2))
             win = demoWindow(size: ShowcaseArt.size) { v in
                 let over: NSView, bar: NSView
-                if state == "show-capture" {
+                if state != "show-extractor" {
                     let c = CaptureCoordinator.shared
+                    c.kind = .snip
+                    if state == "show-scrolling" { c.mode = .scrolling }
                     let o = SelectionOverlayView(shot: shot, windows: [], coordinator: c)
-                    o.showSample(selection: ShowcaseArt.chart)
+                    if state == "show-capture" { o.showSample(selection: ShowcaseArt.chart) }
                     let t = OverlayToolbarView(coordinator: c)
                     over = o; bar = t; bar.setFrameSize(t.preferredSize)
                 } else {
@@ -142,6 +151,15 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 c.root.editor.load(image: sampleImage(), pointScale: 2)
                 c.root.setPage(.editor)
                 c.root.editor.selectTool(.pen)
+            case "editor-tall":
+                // A scrolling capture's shape: the sample stacked eight times.
+                let one = sampleImage()
+                let ctx = CGContext(data: nil, width: one.width, height: one.height * 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                for i in 0..<8 { ctx.draw(one, in: CGRect(x: 0, y: i * one.height, width: one.width, height: one.height)) }
+                win.setContentSize(NSSize(width: 1000, height: 640))
+                c.root.editor.load(image: ctx.makeImage()!, pointScale: 2)
+                c.root.setPage(.editor)
             case "show-editor":
                 AppSettings.shared.autoCopyScreenshots = false     // the real clipboard isn't touched
                 win.setContentSize(NSSize(width: 1000, height: 640))

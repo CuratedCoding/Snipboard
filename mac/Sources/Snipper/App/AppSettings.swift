@@ -15,7 +15,7 @@ enum AppInfo {
 }
 
 enum SnipMode: String, CaseIterable {
-    case rectangle, window, fullscreen, freeform
+    case rectangle, window, fullscreen, freeform, scrolling
 
     var title: String {
         switch self {
@@ -23,6 +23,7 @@ enum SnipMode: String, CaseIterable {
         case .window: return "Window"
         case .fullscreen: return "Full screen"
         case .freeform: return "Freeform"
+        case .scrolling: return "Scrolling"
         }
     }
     var glyph: Glyph {
@@ -31,6 +32,7 @@ enum SnipMode: String, CaseIterable {
         case .window: return .windowSnip
         case .fullscreen: return .fullscreenSnip
         case .freeform: return .freeformSnip
+        case .scrolling: return .scrollSnip
         }
     }
 }

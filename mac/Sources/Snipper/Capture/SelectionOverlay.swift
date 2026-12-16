@@ -44,6 +44,9 @@ final class SelectionOverlayView: NSView {
     private var flashRect: NSRect?
     private var flashOpacity: CGFloat = 0
     private var pickerPoint: NSPoint?
+    /// Scrolling mode: the box's sides snap to nearby lines (made on first use; Option held turns it off).
+    private lazy var snapper: EdgeSnapper? = EdgeSnapper(image: shot.image).map { var e = $0; e.reach = Int(12 * shot.scale); e.lineWidth = Int(3 * shot.scale); return e }
+    private var snapped: (top: Bool, left: Bool, bottom: Bool, right: Bool) = (false, false, false, false)
 
     init(shot: DisplayShot, windows: [PickableWindow], coordinator: CaptureCoordinator) {
         self.shot = shot
@@ -73,7 +76,7 @@ final class SelectionOverlayView: NSView {
     private var effectiveMode: SnipMode { coordinator.kind == .record ? coordinator.recordMode : coordinator.mode }
 
     override func resetCursorRects() {
-        if coordinator.colorPicker || coordinator.quickMarkup || effectiveMode == .rectangle || effectiveMode == .freeform {
+        if coordinator.colorPicker || coordinator.quickMarkup || effectiveMode == .rectangle || effectiveMode == .freeform || effectiveMode == .scrolling {
             addCursorRect(bounds, cursor: .crosshair)
         } else {
             addCursorRect(bounds, cursor: .arrow)
@@ -111,6 +114,15 @@ final class SelectionOverlayView: NSView {
         if let s = selection, s.width > 0, s.height > 0 {
             NSColor.white.withAlphaComponent(0.9).setStroke()
             let b = NSBezierPath(rect: s.insetBy(dx: -0.5, dy: -0.5)); b.lineWidth = 1; b.stroke()
+            // Sides that snapped to a line are drawn in the accent colour.
+            let o = s.insetBy(dx: -1, dy: -1)
+            Fluent.accent.setStroke()
+            for (on, a, z) in [(snapped.top, NSPoint(x: o.minX, y: o.minY), NSPoint(x: o.maxX, y: o.minY)),
+                               (snapped.bottom, NSPoint(x: o.minX, y: o.maxY), NSPoint(x: o.maxX, y: o.maxY)),
+                               (snapped.left, NSPoint(x: o.minX, y: o.minY), NSPoint(x: o.minX, y: o.maxY)),
+                               (snapped.right, NSPoint(x: o.maxX, y: o.minY), NSPoint(x: o.maxX, y: o.maxY))] where on {
+                let l = NSBezierPath(); l.move(to: a); l.line(to: z); l.lineWidth = 2; l.stroke()
+            }
             drawSizeLabel(for: s)
         }
         if let l = lasso {
@@ -133,6 +145,10 @@ final class SelectionOverlayView: NSView {
             NSColor(white: 0, alpha: 0.1).setStroke(); p.stroke()
             drawText(text, in: r, font: Fluent.caption, color: Fluent.textPrimary, alignment: .center)
         }
+        if effectiveMode == .scrolling && coordinator.kind == .snip && !coordinator.quickMarkup && !coordinator.colorPicker
+            && (selection?.width ?? 0) < 2 && flashRect == nil {
+            drawHint("Drag a box around the part that scrolls, or click a window. The box snaps to edges; hold Option to stop that.")
+        }
         if coordinator.colorPicker, let p = pickerPoint { drawMagnifier(at: p) }
         if let f = flashRect, flashOpacity > 0 {
             // SnapshotTakenAnimation: accent fill up to 0.4 opacity and a 4 px white outline.
@@ -150,6 +166,16 @@ final class SelectionOverlayView: NSView {
         AnnotationRenderer.draw(ink)
         if let l = liveInk { AnnotationRenderer.draw(.stroke(l)) }
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// A short instruction near the top of the screen, under the toolbar.
+    private func drawHint(_ text: String) {
+        let ts = textSize(text, font: Fluent.body)
+        let r = NSRect(x: bounds.midX - ts.width / 2 - 16, y: Fluent.overlayToolbarTopMargin + Fluent.overlayToolbarHeight + 16, width: ts.width + 32, height: 34)
+        let p = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+        Fluent.tooltipBackground.setFill(); p.fill()
+        NSColor(white: 0, alpha: 0.1).setStroke(); p.stroke()
+        drawText(text, in: r, font: Fluent.body, color: Fluent.textPrimary, alignment: .center)
     }
 
     private func drawSizeLabel(for s: NSRect) {
@@ -222,7 +248,8 @@ final class SelectionOverlayView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let p = local(NSEvent.mouseLocation)
         if coordinator.colorPicker { pickerPoint = p; needsDisplay = true; return }
-        guard effectiveMode == .window, !coordinator.quickMarkup else { return }
+        guard effectiveMode == .window || effectiveMode == .scrolling, !coordinator.quickMarkup else { return }
+        if effectiveMode == .scrolling && dragStart != nil { return }
         let global = NSEvent.mouseLocation
         let w = allWindows.first { $0.frame.contains(global) }
         let r = w.map { localRect($0.frame) }
@@ -247,9 +274,10 @@ final class SelectionOverlayView: NSView {
             return
         }
         switch effectiveMode {
-        case .rectangle:
+        case .rectangle, .scrolling:
             dragStart = p
             selection = NSRect(origin: p, size: .zero)
+            snapped = (false, false, false, false)
         case .freeform:
             let l = NSBezierPath(); l.move(to: p)
             lasso = l
@@ -265,12 +293,27 @@ final class SelectionOverlayView: NSView {
         let c = NSPoint(x: min(max(0, p.x), bounds.width), y: min(max(0, p.y), bounds.height))
         if var l = liveInk { l.points.append(CGPoint(x: c.x * shot.scale, y: c.y * shot.scale)); liveInk = l; needsDisplay = true; return }
         guard let s = dragStart else { return }
-        if effectiveMode == .rectangle {
+        if effectiveMode == .rectangle || effectiveMode == .scrolling {
             selection = NSRect(x: min(s.x, c.x), y: min(s.y, c.y), width: abs(c.x - s.x), height: abs(c.y - s.y))
+            if effectiveMode == .scrolling { snapSelection(event) }
+            // Dragging a box: stop offering the window under the pointer.
+            if effectiveMode == .scrolling, hoverWindow != nil, hypot(c.x - s.x, c.y - s.y) > 4 { hoverWindow = nil }
         } else if effectiveMode == .freeform {
             lasso?.line(to: c)
         }
         needsDisplay = true
+    }
+
+    /// Scrolling mode: moves the box's sides onto nearby lines (the edges of a browser's page area, a panel, a
+    /// window), so the box fits the part that scrolls. Holding Option drags freely.
+    private func snapSelection(_ event: NSEvent) {
+        snapped = (false, false, false, false)
+        guard let s = selection, !event.modifierFlags.contains(.option), let snapper else { return }
+        let k = shot.scale
+        let r = snapper.snap(minX: Int((s.minX * k).rounded()), minY: Int((s.minY * k).rounded()),
+                             maxX: Int((s.maxX * k).rounded()), maxY: Int((s.maxY * k).rounded()))
+        selection = NSRect(x: CGFloat(r.minX) / k, y: CGFloat(r.minY) / k, width: CGFloat(r.maxX - r.minX) / k, height: CGFloat(r.maxY - r.minY) / k)
+        snapped = r.snapped
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -280,6 +323,20 @@ final class SelectionOverlayView: NSView {
             dragStart = nil
             guard let s = selection, s.width >= 2, s.height >= 2 else { selection = nil; needsDisplay = true; return }
             coordinator.finish(shot: shot, rect: s.integral, ink: ink)
+        case .scrolling:
+            dragStart = nil
+            if let s = selection, s.width >= 40, s.height >= 40 {
+                // Snapped sides sit on screen pixels (half points on a Retina screen); others are rounded out.
+                let k = shot.scale
+                let x0 = (s.minX * k).rounded(.down) / k, y0 = (s.minY * k).rounded(.down) / k
+                let x1 = (s.maxX * k).rounded(.up) / k, y1 = (s.maxY * k).rounded(.up) / k
+                coordinator.finishScrolling(shot: shot, rect: NSRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+            } else if let (_, r) = hoverWindow {
+                // A click on a window: capture the whole window as it scrolls.
+                coordinator.finishScrolling(shot: shot, rect: r.intersection(bounds).integral)
+            } else {
+                selection = nil; needsDisplay = true
+            }
         case .freeform:
             dragStart = nil
             guard let l = lasso else { return }

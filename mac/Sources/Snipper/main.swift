@@ -78,6 +78,11 @@ if args.contains("--clipboard-selftest") {
     exit(ClipSelfTest.run() ? 0 : 1)
 }
 
+// --scroll-selftest: scrolling-capture joining checks on made-up pages.
+if args.contains("--scroll-selftest") {
+    exit(ScrollSelfTest.run() ? 0 : 1)
+}
+
 if args.contains("--diagnose") {
     HotkeyManager.shared.registerAll()
     print(Permissions.diagnostics())
@@ -107,6 +112,36 @@ if let path = argValue("--ocr") {
 if args.contains("--clipboard") {
     ClipboardFeature.shared.testMode = true
     if let dir = argValue("--clipboard-store") { ClipStore.rootOverride = URL(fileURLWithPath: dir, isDirectory: true) }
+}
+
+// --scroll-livetest [--events]: a real scrolling capture of a test window (see ScrollLiveTest).
+if args.contains("--scroll-livetest") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    AppSettings.ephemeralSuite = "snipboard.scrolltest.\(ProcessInfo.processInfo.processIdentifier)"
+    app.setActivationPolicy(.accessory)
+    let t = ScrollLiveTest()
+    app.delegate = t
+    app.run()
+}
+
+// --scroll-webtest: a real scrolling capture of a web page in a web view (see WebScrollTest).
+if args.contains("--scroll-webtest") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    AppSettings.ephemeralSuite = "snipboard.scrolltest.\(ProcessInfo.processInfo.processIdentifier)"
+    app.setActivationPolicy(.accessory)
+    let t = WebScrollTest()
+    app.delegate = t
+    app.run()
+}
+
+// --scroll-areatest: a real scrolling capture of a chosen part of the screen (see ScrollAreaTest).
+if args.contains("--scroll-areatest") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    AppSettings.ephemeralSuite = "snipboard.scrolltest.\(ProcessInfo.processInfo.processIdentifier)"
+    app.setActivationPolicy(.accessory)
+    let t = ScrollAreaTest()
+    app.delegate = t
+    app.run()
 }
 
 if let out = argValue("--screenshot") {

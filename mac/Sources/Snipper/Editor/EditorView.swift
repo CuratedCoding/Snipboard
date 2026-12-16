@@ -106,7 +106,10 @@ final class EditorView: NSView {
         let avail = NSSize(width: max(50, bounds.width - 48), height: max(50, bounds.height - 48))
         let s = imageSizePixels
         let actual = 1 / pointScale
-        zoom = min(actual, min(avail.width / s.width, avail.height / s.height))
+        let byWidth = min(actual, avail.width / s.width)
+        let whole = min(byWidth, avail.height / s.height)
+        // A very tall picture (a scrolling capture) would shrink to a sliver: fit its width and scroll down it instead.
+        zoom = whole < byWidth * 0.4 ? byWidth : whole
         updateCanvasSize()
     }
     func zoomActual() { fitMode = false; zoom = 1 / pointScale; updateCanvasSize() }

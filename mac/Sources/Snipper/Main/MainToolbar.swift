@@ -224,6 +224,10 @@ final class MainToolbar: FluentView {
     func openFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .gif, .bmp, .tiff, .heic]
+        // Start where snips are saved (Settings > Screenshots folder), when that folder exists.
+        let folder = AppSettings.shared.screenshotsFolder
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue { panel.directoryURL = folder }
         guard panel.runModal() == .OK, let url = panel.url,
               let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
