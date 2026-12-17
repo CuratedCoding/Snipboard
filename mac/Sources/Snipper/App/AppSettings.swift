@@ -156,6 +156,26 @@ final class AppSettings {
     /// Opt-in: off until the person turns it on.
     var clipboardEnabled: Bool { get { bool("clipboardEnabled") } set { set(newValue, "clipboardEnabled") } }
 
+    /// SnipBoard's app ID changed in 2.2.2. On the first start under the new ID, the settings saved under the earlier
+    /// one (another "<something>.snipboard" domain in ~/Library/Preferences) are copied over, once. Returns whether it did.
+    @discardableResult
+    func carryOverEarlierSettings() -> Bool {
+        guard AppSettings.ephemeralSuite == nil, let id = Bundle.main.bundleIdentifier,
+              (d.persistentDomain(forName: id) ?? [:]).isEmpty else { return false }
+        let prefs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: prefs.path)) ?? []
+        var best: [String: Any] = [:]
+        for name in names where name.hasSuffix(".snipboard.plist") && name != id + ".plist" {
+            let values = d.persistentDomain(forName: String(name.dropLast(".plist".count))) ?? [:]
+            if values.count > best.count { best = values }
+        }
+        guard !best.isEmpty else { return false }
+        d.setPersistentDomain(best, forName: id)
+        NSLog("SnipBoard: carried over \(best.count) settings from the earlier app ID")
+        changed()
+        return true
+    }
+
     /// New installs start with clipboard history on (since 2.2.1). An install from before that keeps what it had:
     /// one that never touched the setting had it off, so it's written down as off. Called once at launch.
     func settleClipboardDefault() {

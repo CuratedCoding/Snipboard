@@ -45,7 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["SNIPBOARD_TEST_WRITINGTOOLS"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ClipboardPanelController.shared.show() }
         }
-        AppSettings.shared.settleClipboardDefault()   // first, before anything else writes a setting
+        // First, before anything else writes a setting: settings from before the app ID changed (2.2.2), then the
+        // clipboard default for new installs.
+        let carried = AppSettings.shared.carryOverEarlierSettings()
+        AppSettings.shared.settleClipboardDefault()
         buildMainMenu()
         MenuBarItem.shared.install()
         let hk = HotkeyManager.shared
@@ -68,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             s.loginItemConfigured = true
             if s.openAtLogin { LoginItem.set(true) }
         }
+
+        // Under the new app ID, "Open SnipBoard when you sign in" has to be registered again.
+        if carried && s.openAtLogin && AppInfo.registersLoginItemByDefault { LoginItem.set(true) }
 
         let main = MainWindowController.make()
         MainWindowController.shared = main
