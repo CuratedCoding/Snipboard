@@ -2,7 +2,8 @@ import AppKit
 
 enum AppInfo {
     static let name = "SnipBoard"
-    static let version = "2.0.0"
+    /// The version number, from Info.plist (the one place it is set; every published change raises it).
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     /// Date and time of this build (set by make-app.sh), e.g. 20261126.1452.
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "dev"
     static var versionWithBuild: String { "\(version) (build \(build))" }
