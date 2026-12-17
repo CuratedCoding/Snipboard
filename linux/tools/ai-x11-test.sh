@@ -45,8 +45,8 @@ check "the panel opens" "[ -n \"$P\" ]"
 if [ -n "$P" ]; then
     eval "$(xdotool getwindowgeometry --shell "$P")"
     xdotool windowactivate --sync "$P" 2>/dev/null; sleep 0.3
-    # The AI button is the second in the top row (x 46..82, y 14..48).
-    xdotool mousemove $((X + 64)) $((Y + 31)) click 1; sleep 0.8
+    # The AI button is the third in the top row, after Search and Text extractor (x 84..120, y 14..48).
+    xdotool mousemove $((X + 102)) $((Y + 31)) click 1; sleep 0.8
     import -window "$P" "$OUT/ai-box.png" 2>/dev/null
     xdotool type --delay 40 "make it formal"; sleep 0.3
     key Return

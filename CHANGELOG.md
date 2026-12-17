@@ -2,6 +2,11 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Linux 0.9.6 (2026-12-17)
+
+- Test data and sample settings no longer contain personal names.
+- The AI window test clicks the right button again.
+
 ## Mac 2.2.2 (2026-12-17)
 
 - New app ID: `io.github.curatedcoding.snipboard`. Your settings are carried over the first time 2.2.2 starts. macOS treats it as a new app, so turn SnipBoard on again in System Settings › Privacy & Security under **Screen Recording** and **Accessibility**. If Login Items lists SnipBoard twice, remove the older entry.
