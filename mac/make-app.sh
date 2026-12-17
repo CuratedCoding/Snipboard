@@ -69,6 +69,7 @@ for A in $ARCHS; do
     printf 'APPL????' > "$NEW/Contents/PkgInfo"
     if [ "$A" = x86_64 ]; then
         KIND=Intel
+        cp help/ai-help.html "$NEW/Contents/Resources/ai-help.html"   # "Help with AI models" in Settings
         # The engine for the built-in AI model, which only Intel Macs use (made by ai-engine/build-engine.sh).
         if [ -x ai-engine/x86_64/llama-server ]; then
             mkdir -p "$NEW/Contents/Helpers"
@@ -109,7 +110,7 @@ done
 # Source folder with everything needed to rebuild, plus a zip of it.
 SRC="dist/$NAME-$VERSION-source"
 mkdir -p "$SRC"
-rsync -a --delete --exclude '.DS_Store' Package.swift Info.plist make-app.sh README.md Sources tests "$SRC/"
+rsync -a --delete --exclude '.DS_Store' Package.swift Info.plist make-app.sh README.md Sources tests help "$SRC/"
 mkdir -p "$SRC/ai-engine" && cp ai-engine/build-engine.sh "$SRC/ai-engine/"
 (cd dist && ditto -c -k --keepParent "$NAME-$VERSION-source" "$NAME-$VERSION-source.zip")
 echo "Source folder: $SRC (and $SRC.zip)"

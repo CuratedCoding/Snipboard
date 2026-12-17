@@ -183,6 +183,15 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         intelligenceButton.isEnabled = aiProblem == nil
         intelligenceButton.tooltip = aiProblem.map { "AI is unavailable. \($0) What's needed is in Settings." } ?? "AI"
         intelligenceButton.isToggled = writeActive
+        // Emoji & Symbols types into the app you were in, which needs Accessibility: greyed out until it's allowed.
+        emojiButton.isEnabled = ClipPaster.canPostKeystrokes
+        emojiButton.tooltip = ClipPaster.canPostKeystrokes ? "Emoji & Symbols"
+            : "Emoji & Symbols needs \(AppInfo.name) turned on in System Settings › Privacy & Security › Accessibility."
+        // Greyed out where macOS can't run it, with the reason on hover (no pop-up when clicked).
+        let playground = ClipNative.imagePlaygroundAvailable
+        imageButton.isEnabled = playground
+        imageButton.tooltip = playground ? "Image Playground"
+            : "Image Playground isn't available on this Mac. It needs macOS 15.1 or later on a Mac that supports Apple Intelligence, with Apple Intelligence turned on."
         for b in toolbarButtons.dropLast() { b.frame = NSRect(x: x, y: y, width: 36, height: 34); x += 38 }
         if presentation == .floating {
             closeButton.frame = NSRect(x: w - 44, y: y, width: 36, height: 34)
@@ -880,7 +889,7 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
             case 123: focus = .control(max(0, i - 1))                         // ←
             case 124: focus = .control(min(cs.count - 1, i + 1))              // →
             case 125: focus = searchActive ? .search : .list                  // ↓
-            case 36, 76, 49: if i < cs.count { cs[i].action?() }              // Enter / Space
+            case 36, 76, 49: if i < cs.count, cs[i].isEnabled { cs[i].action?() }   // Enter / Space (not on a grayed-out button)
             default: super.keyDown(with: event)
             }
         case .list, .search:

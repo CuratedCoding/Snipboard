@@ -36,7 +36,10 @@ enum ClipPaster {
             let ok = monitor.restore(first, plainTextOnly: plainText && first.hasPlainText)
             if !ok { NSSound.beep() }
             ToastWindow.showText(items.count > 1 ? "First item copied — press ⌘V to paste" : "Copied — press ⌘V to paste",
-                                 detail: "To paste for you, \(AppInfo.name) needs Accessibility permission.")
+                                 detail: "To paste for you, turn on \(AppInfo.name) in System Settings › Privacy & Security › Accessibility.",
+                                 button: "Open Accessibility settings") {
+                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+            }
             if !ClipboardFeature.shared.accessibilityNoticeDismissed { requestAccess(); ClipboardFeature.shared.accessibilityNoticeDismissed = true }
             completion?(false)
             return

@@ -155,6 +155,18 @@ final class AppSettings {
     // MARK: Clipboard history
     /// Opt-in: off until the person turns it on.
     var clipboardEnabled: Bool { get { bool("clipboardEnabled") } set { set(newValue, "clipboardEnabled") } }
+
+    /// New installs start with clipboard history on (since 2.2.1). An install from before that keeps what it had:
+    /// one that never touched the setting had it off, so it's written down as off. Called once at launch.
+    func settleClipboardDefault() {
+        // Only what was saved counts (d.object also returns the registered default).
+        let saved = d.persistentDomain(forName: AppSettings.ephemeralSuite ?? Bundle.main.bundleIdentifier ?? "") ?? [:]
+        guard saved["clipboardEnabled"] == nil else { return }
+        // Settings of SnipBoard's own (macOS also keeps window and menu bar positions here, starting with "NS").
+        let own = saved.keys.filter { !$0.hasPrefix("NS") && !$0.hasPrefix("Apple") && !$0.hasPrefix("com.apple") }
+        let earlier = !own.isEmpty
+        set(!earlier, "clipboardEnabled")
+    }
     /// How tall the panel opens. 0 = automatic: 5 tiles, and if the person stretches the panel that size is kept for
     /// 2 hours, then it goes back to 5. Any other value opens it at that many tiles every time (no timer).
     static let clipboardTileChoices = [0, 3, 5, 8, 10, 15, 20]

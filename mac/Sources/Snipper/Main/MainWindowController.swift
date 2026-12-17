@@ -49,11 +49,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Window frame before Settings opened, restored by the back arrow.
     private var frameBeforeSettings: NSRect?
 
+    /// Where Settings goes back to (back arrow, Esc or the window's X): the page it was opened from, the floating
+    /// clipboard, or nothing (opened from the menu bar or Text Extractor with no window open: the window closes).
+    struct SettingsReturn {
+        /// The page to show again; nil closes the window.
+        var page: MainPage?
+        /// Opened from the floating clipboard: it comes back too.
+        var reopenPanel = false
+    }
+    private var settingsReturn = SettingsReturn(page: .landing)
+
     /// Settings: the window grows (long and narrow) to show every snipping setting, then shrinks back on "back".
-    func showSettings() {
-        if case .settings = page {} else { frameBeforeSettings = window?.frame }
+    /// `returnTo` nil: back to the page showing now if the window is open, otherwise the window closes.
+    func showSettings(returnTo: SettingsReturn? = nil) {
+        if case .settings = page {} else {
+            frameBeforeSettings = window?.frame
+            settingsReturn = returnTo ?? SettingsReturn(page: window?.isVisible == true ? page : nil)
+        }
         page = .settings
         root.setPage(.settings)
+        window?.makeFirstResponder(root.settings)
         guard let win = window, let vf = (win.screen ?? NSScreen.main)?.visibleFrame else { return }
         let width: CGFloat = 560
         let contentH = Fluent.titleBarHeight + root.settings.heightThroughSnipping(width: width)
@@ -69,13 +84,33 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         win.setFrame(f, display: true, animate: win.isVisible)
     }
 
-    /// Back arrow in Settings: return to the start page and smoothly restore the earlier window size.
+    /// Back arrow, Esc or X in Settings: back to where Settings was opened from, at the earlier window size.
     func closeSettings() {
-        showLanding()
-        if let f = frameBeforeSettings, let win = window {
-            win.setFrame(f, display: true, animate: win.isVisible)
+        guard case .settings = page else { return }
+        let back = settingsReturn
+        settingsReturn = SettingsReturn(page: .landing)
+        switch back.page {
+        case nil:
+            showLanding()
+            frameBeforeSettings = nil
+            window?.close()
+        case .some(let p):
+            switch p {
+            case .editor: page = .editor; root.setPage(.editor)
+            case .video(let u): page = .video(u); root.setPage(.video(u))
+            case .clipboard:
+                page = .clipboard
+                root.setPage(.clipboard)
+                root.clipboard.prepareForShow()
+                window?.makeFirstResponder(root.clipboard)
+            case .landing, .settings: showLanding()
+            }
+            if let f = frameBeforeSettings, let win = window {
+                win.setFrame(f, display: true, animate: win.isVisible)
+            }
+            frameBeforeSettings = nil
         }
-        frameBeforeSettings = nil
+        if back.reopenPanel { ClipboardPanelController.shared.show() }
     }
 
     /// Page to return to when the clipboard is closed (editor keeps its image and edits meanwhile).
@@ -144,6 +179,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // The X in Settings goes back to where Settings was opened from, like the back arrow.
+        if case .settings = page, MainWindowController.shared === self {
+            closeSettings()
+            return false
+        }
         if case .editor = page, root.editor.hasUnsavedEdits, AppSettings.shared.askToSaveScreenshots {
             let a = NSAlert()
             a.messageText = "Do you want to save your work?"

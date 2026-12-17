@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnipBoard: AI models and thinking switches</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.2rem; line-height: 1.55; color: #1a1a1a; background: #f3f3f3; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  p.lead { color: #5d5d5d; margin-top: 0; }
+  code { font-family: monospace; background: #e8e8e8; padding: .05rem .3rem; border-radius: 3px; }
+  pre { background: #e8e8e8; padding: .6rem .8rem; border-radius: 4px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0; background: #fbfbfb; }
+  th, td { border: 1px solid #e0e0e0; padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  .note { background: #fff4ce; border: 1px solid #e8d9a0; padding: .6rem .8rem; border-radius: 4px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #202020; color: #fff; }
+    p.lead { color: #c8c8c8; }
+    code, pre { background: #2d2d2d; }
+    table { background: #2b2b2b; }
+    th { background: #333; }
+    th, td { border-color: #3a3a3a; }
+    .note { background: #3a3320; border-color: #5a4f30; }
+  }
+</style>
+</head>
+<body>
+<h1>AI models and thinking switches</h1>
+<p class="lead">How to connect SnipBoard's AI box to a model, and how to make thinking models answer quickly.</p>
+
+<h2>What the AI box does</h2>
+<p>Open the clipboard (Option + Shift + V), press the sparkle button, pick a tile, and describe a change, such as
+"make it shorter" or "translate to German". The model's answer arrives as a new tile at the top. Saved actions under
+the field do common jobs in one click (⌘1 to ⌘9). The text is sent only to the model you chose.</p>
+
+<h2>Adding a model</h2>
+<p>Settings › AI › Add a model from a server › <b>Add</b>. Paste the server's address and press <b>Detect</b>: SnipBoard finds out what kind of
+server it is and lists its models. Pick one, then press <b>Test</b>.</p>
+<table>
+  <tr><th>Server</th><th>Address on this computer</th><th>Notes</th></tr>
+  <tr><td>Ollama</td><td><code>http://localhost:11434</code></td><td>On another computer, start Ollama with
+    <code>OLLAMA_HOST=0.0.0.0</code> so it accepts connections from the network.</td></tr>
+  <tr><td>LM Studio</td><td><code>http://localhost:1234</code></td><td>Turn on the server in LM Studio's Developer tab
+    (and "Serve on local network" for other computers).</td></tr>
+  <tr><td>vLLM</td><td><code>http://localhost:8000</code></td><td></td></tr>
+  <tr><td>SGLang</td><td><code>http://localhost:30000</code></td><td></td></tr>
+  <tr><td>llama.cpp server</td><td><code>http://localhost:8080</code></td><td>Start it with <code>--jinja</code> so thinking switches work.</td></tr>
+  <tr><td>Online services</td><td>The service's address, usually ending in <code>/v1</code></td><td>These need an API key.</td></tr>
+</table>
+<p>For another computer, use its name or IP address instead of <code>localhost</code>, for example
+<code>http://192.168.0.20:11434</code> or a Tailscale address. SnipBoard adds <code>/v1</code> when it's missing.</p>
+
+<h2>The built-in model: no server needed</h2>
+<p>Settings › AI › Built-in model › <b>Set up</b>. SnipBoard can run a small model itself, on this computer, so
+the AI box works with no server to install. Nothing you send leaves the computer. Pick a model, press
+<b>Download</b> (once), then <b>Save</b>.</p>
+<table>
+  <tr><th>Model</th><th>Download</th><th>Memory while in use</th><th>Notes</th></tr>
+  <tr><td>Qwen3 1.7B (recommended)</td><td>1.28 GB</td><td>about 2.5 GB</td><td>The best small model in SnipBoard's tests:
+    it fixed, reworded, shortened, translated and converted text correctly in 8 of 10 tests, every time.</td></tr>
+  <tr><td>Qwen3.5 0.8B</td><td>0.56 GB</td><td>about 1.5 GB</td><td>Lighter, but makes more mistakes.</td></tr>
+  <tr><td>A model file of your own</td><td></td><td></td><td>Any chat model in GGUF format (a <code>.gguf</code> file),
+    for example one downloaded for LM Studio.</td></tr>
+</table>
+<p>The engine is a copy of llama.cpp that comes with SnipBoard. It starts the first time the model is used (a few
+seconds, longer the first time after the computer starts) and stops after 5 minutes without use, which frees its
+memory. While it answers it uses the processor fully for a few seconds: on a 2014 quad-core computer, a sentence takes
+1 to 3 seconds and a paragraph 5 to 12. A model on a server with a graphics card is much faster. </p>
+<p><b>Where models are stored.</b> Downloaded models are kept in
+<code>~/Library/Application Support/SnipBoard/Models</code>; the setup shows <b>Stored in</b> with the folder.
+<b>Delete File</b> removes a model. A model file of your own stays where it is: press <b>Choose…</b> to pick it.</p>
+<p>The built-in model is made for short texts: a message, an email, a few paragraphs. It takes up to 4,000 characters
+(about a page). A longer text goes to a backup model if you have one, or SnipBoard says it's too long. Long texts are
+slow on a processor, because each new word takes longer as the text grows, and small models tend to copy a long text
+rather than summarise it.</p>
+<p>Small models do best with clear instructions. For example, "Convert this text to JSON. Keep every detail." keeps
+names and figures that "Convert this text to JSON" sometimes leaves out. Sayings and idioms are often translated word
+for word.</p>
+
+<h2>API keys</h2>
+<p>Keys are kept in your keychain, never in a file. Local servers usually don't need one. To change a key, type the new one
+and save; <b>Remove the saved key</b> deletes it from the keychain.</p>
+
+<h2>Main model and backups</h2>
+<p>The first model in the list is the main one. The AI box's model picker can choose any model for a request. If the
+chosen model can't be reached (the computer is off, for example), SnipBoard quickly tries the models marked
+<b>Use as a backup</b>, in list order, and says which one answered.</p>
+
+<h2>Waiting: no fixed timeout</h2>
+<p>Answers are streamed, so a model that is busy thinking is never cut off just for taking long. Each model has two
+limits, both adjustable, including <b>No limit</b>:</p>
+<ul>
+  <li><b>Wait for the first reply</b>: how long the model may take to start. Loading a large model can take a minute or more.</li>
+  <li><b>Stop if it goes quiet for</b>: once it has started, how long a pause is allowed. Thinking counts as progress.</li>
+</ul>
+<p>While it works, the AI box shows the elapsed time and the end of the answer so far. Esc or the stop button cancels;
+the connection is closed, so the server stops working on it too.</p>
+
+<h2>Thinking: Off, On or Model default</h2>
+<p>Thinking models (Qwen3, DeepSeek, GLM, gpt-oss and others) can spend a long time reasoning before they answer. For
+rewriting text that's rarely needed. Hiding the thinking afterwards wouldn't save any time, so <b>Off</b> asks the
+server to skip it. Each model has its own setting:</p>
+<ul>
+  <li><b>Off</b> sends the model's <i>thinking off switch</i> with each request.</li>
+  <li><b>On</b> sends the opposite switch.</li>
+  <li><b>Model default</b> sends nothing about thinking.</li>
+</ul>
+<p>The switch is shown under <b>Thinking off switch</b> in the model's setup. SnipBoard fills in the server's own:</p>
+<table>
+  <tr><th>Server</th><th>Switch sent when Thinking is Off</th></tr>
+  <tr><td>Ollama</td><td><code>{"think": false}</code></td></tr>
+  <tr><td>LM Studio</td><td><code>{"reasoning_effort": "none"}</code> (LM Studio ignores the chat-template switch for Gemma 4 and Qwen3.5)</td></tr>
+  <tr><td>vLLM, SGLang, llama.cpp</td><td><code>{"chat_template_kwargs": {"enable_thinking": false}}</code></td></tr>
+  <tr><td>Online services</td><td><code>{"reasoning_effort": "none"}</code></td></tr>
+</table>
+<p>Some model families use their own switch instead. When SnipBoard knows one, a hint appears under <b>Advanced</b>
+in the model's setup: press <b>Use this</b> to use that switch.</p>
+<table>
+  <tr><th>Model family</th><th>Its own switch</th></tr>
+  <tr><td>Gemma 4</td><td>In LM Studio <code>{"reasoning_effort": "none"}</code>; in llama.cpp, vLLM and SGLang <code>{"chat_template_kwargs": {"enable_thinking": false}}</code></td></tr>
+  <tr><td>Qwen3 (the original, not 3.5 or later)</td><td>Add <code>/no_think</code> to the message</td></tr>
+  <tr><td>SmolLM3</td><td><code>/no_think</code> in the instructions</td></tr>
+  <tr><td>GLM</td><td>Add <code>/nothink</code> to the message</td></tr>
+  <tr><td>DeepSeek V3.1 and later</td><td><code>{"chat_template_kwargs": {"thinking": false}}</code></td></tr>
+  <tr><td>Granite 3</td><td><code>{"chat_template_kwargs": {"thinking": false}}</code> (Granite 4 uses the usual switch)</td></tr>
+  <tr><td>Nemotron</td><td><code>/no_think</code> in the instructions</td></tr>
+  <tr><td>gpt-oss</td><td>Can't stop completely; <code>{"reasoning_effort": "low"}</code> keeps it short</td></tr>
+  <tr><td>DeepSeek-R1, QwQ</td><td>No off switch: they always think</td></tr>
+</table>
+<p>Changes to a switch apply to that model only; <b>Reset</b> puts the server's own back. Any thinking that still comes
+through is removed from the answer before it becomes a tile.</p>
+<p>If a server refuses the switch, SnipBoard sends the request again without it and says so under the answer.</p>
+<p class="note"><b>Test</b> tells you whether the switch worked. It asks for a real rewrite (a model may skip thinking
+on something trivial and still think on real work), reports how long it took, and says so if the model still thought
+even though Thinking is Off. If it didn't think, Test checks once more without the switch, stopping as soon as it can
+tell, and says whether this model thinks on its own (so the switch saves time) or not (so it makes no difference).</p>
+
+<h2>Settings sent with each request</h2>
+<p>Apple, Google and Microsoft run their own small writing models with little randomness and no thinking. SnipBoard
+does the same:</p>
+<table>
+  <tr><th>Setting</th><th>Value</th></tr>
+  <tr><td>Temperature</td><td>Each saved action has a <b>Wording</b> choice: <b>Exact</b> 0.1 (fixing, translating,
+    summarising), <b>Balanced</b> 0.3 (rewording, changing the tone; also used for typed instructions), <b>Creative</b>
+    0.7 (new wording each time)</td></tr>
+  <tr><td>top_p / top_k</td><td>0.9 / 40 (top_k only to servers you run yourself; online services don't take it)</td></tr>
+  <tr><td>Output limit</td><td>At least 1,024 tokens, more for long text; only while Thinking is Off, since thinking
+    would use it up. If an answer reaches it, the message says it may be cut short.</td></tr>
+  <tr><td>Context</td><td>Ollama's is raised only when the text needs it (changing it makes Ollama reload the model)</td></tr>
+</table>
+<p>If a server refuses these settings (some online reasoning models refuse a temperature), SnipBoard sends the request
+again without them, and leaves them out for that model until SnipBoard restarts.</p>
+
+<h2>When something goes wrong</h2>
+<ul>
+  <li><b>Nothing is answering</b>: the server isn't running, the port is wrong, or (for another computer) the server
+    only accepts local connections.</li>
+  <li><b>Didn't start answering within…</b>: the model may still be loading. Give it longer under Wait for the first reply.</li>
+  <li><b>Went quiet</b>: the server stopped sending. Allow longer pauses, or check the server.</li>
+  <li><b>Didn't accept the thinking switch</b>: this server or model doesn't know that switch. Change or clear it, or set
+    Thinking to Model default.</li>
+  <li><b>Wants an API key</b>: add the key in the model's setup.</li>
+  <li><b>The built-in model got stuck repeating itself</b>: small models sometimes loop on unusual requests, so
+    SnipBoard stops them. Try again, or word the request differently.</li>
+  <li><b>The built-in engine stopped while loading the model</b>: there may not be enough free memory, or the model
+    file is damaged. Close some programs, or delete the model and download it again.</li>
+</ul>
+</body>
+</html>

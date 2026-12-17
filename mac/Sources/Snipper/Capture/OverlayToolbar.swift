@@ -205,6 +205,9 @@ final class ToastWindow: NSPanel {
     static func showText(_ title: String, detail: String) {
         present(title: title, detail: detail, image: nil, button: nil, onClick: nil)
     }
+    static func showText(_ title: String, detail: String, button: String, onClick: @escaping () -> Void) {
+        present(title: title, detail: detail, image: nil, button: button, onClick: onClick)
+    }
 
     private static func present(title: String, detail: String, image: CGImage?, button: String?, onClick: (() -> Void)?) {
         current?.orderOut(nil)

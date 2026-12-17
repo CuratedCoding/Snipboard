@@ -2,6 +2,18 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Mac 2.2.1 (2026-12-17)
+
+- **Menu bar icon** with the same menu as the Linux tray icon: New snip, Text extractor, Clipboard history, Open SnipBoard, Settings and Quit SnipBoard.
+- **Settings goes back to where you opened it from**, with the back arrow, Esc or the window's X: the start page, the snip you were editing, the clipboard page, or the floating clipboard.
+- **New installs start with clipboard history on.** Installs that never turned it on keep it off.
+- **Intel Macs:** Settings › AI › Help with AI models opens a help page about servers, API keys and thinking switches.
+- Image Playground is greyed out on Macs that can't run it, and Emoji & Symbols until SnipBoard is allowed in Accessibility. Hovering says why.
+- Without Accessibility, a chosen tile is copied for you to paste, and the message now has a button that opens the Accessibility settings.
+- Screen Recording's "Open System Settings" button in Settings works when the permission is already on.
+
+(2.2.0 was not released on its own.)
+
 ## Mac 2.1.0 (2026-12-16)
 
 - **Scrolling capture:** choose Scrolling in the snipping bar, drag a box around the part that scrolls (or click a window), then scroll by hand or click Auto-scroll. SnipBoard joins the pictures as the page moves. Headers and side menus that stay put are kept once.

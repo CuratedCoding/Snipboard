@@ -45,7 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["SNIPBOARD_TEST_WRITINGTOOLS"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ClipboardPanelController.shared.show() }
         }
+        AppSettings.shared.settleClipboardDefault()   // first, before anything else writes a setting
         buildMainMenu()
+        MenuBarItem.shared.install()
         let hk = HotkeyManager.shared
         hk.setHandler(.snip) { CaptureCoordinator.shared.startFromHotkey(kind: .snip) }
         hk.setHandler(.textExtractor) { TextExtractorController.shared.begin() }
@@ -114,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         finishHide()
         return .terminateCancel
     }
+
+    /// "Quit SnipBoard" in the menu bar icon's menu: quits for real, as the Linux tray's Quit does.
+    func quitNow() { allowTerminate = true; NSApp.terminate(nil) }
 
     /// Menu item "Quit SnipBoard": a quick click hides the app at once.
     @objc func quitMenuClicked() {
@@ -242,7 +247,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    @objc func openSettings() { showMain(); MainWindowController.shared?.showSettings() }
+    @objc func openSettings() { openSettings(fromPanel: false) }
+    /// Settings in the main window. It goes back to the page that was showing, or closes the window if none was
+    /// open; from the floating clipboard, the clipboard comes back too.
+    func openSettings(fromPanel: Bool) {
+        let open = MainWindowController.shared?.window?.isVisible == true
+        let current = MainWindowController.shared?.page ?? .landing
+        showMain()
+        MainWindowController.shared?.showSettings(returnTo: .init(page: open ? current : nil, reopenPanel: fromPanel))
+    }
 
     private func buildMainMenu() {
         let main = NSMenu()
@@ -250,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(appItem)
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(title: "About \(AppInfo.name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings as () -> Void), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(settings)
         appMenu.addItem(.separator())

@@ -81,9 +81,7 @@ final class TextExtractorController {
 
     func openSettings() {
         close()
-        let c = MainWindowController.shared ?? MainWindowController.make()
-        MainWindowController.shared = c
-        c.showSettings(); c.showWindow(nil); NSApp.activate(ignoringOtherApps: true)
+        (NSApp.delegate as? AppDelegate)?.openSettings(fromPanel: false)
     }
 
     /// The bar is out of the way while an area is being dragged.

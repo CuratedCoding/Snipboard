@@ -4,6 +4,11 @@ import AppKit
 /// back arrow + "Settings" header, section titles and setting cards with toggles.
 final class SettingsView: NSView {
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    /// Esc goes back, like the back arrow.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { (window?.windowController as? MainWindowController)?.closeSettings() } else { super.keyDown(with: event) }
+    }
     private let scroll = NSScrollView()
 
     /// Scrolls so the card with this title is at the top (screenshots).
@@ -259,7 +264,8 @@ final class SettingsView: NSView {
         let granted = Permissions.hasScreenRecording
         r.append(SettingsCard.button("Screen Recording", granted ? "Allowed. Screenshots, recordings and Text Extractor can see your screen." : "Not allowed yet. \(AppInfo.name) can't capture your screen until you turn it on.",
                                      buttonTitle: granted ? "Open System Settings" : "Allow") {
-            if !Permissions.requestScreenRecording() { Permissions.openScreenRecordingSettings() }
+            // Already allowed: asking again does nothing, so go straight to System Settings.
+            if Permissions.hasScreenRecording || !Permissions.requestScreenRecording() { Permissions.openScreenRecordingSettings() }
         })
 
         r.append(AboutView())

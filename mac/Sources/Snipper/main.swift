@@ -144,6 +144,17 @@ if args.contains("--scroll-areatest") {
     app.run()
 }
 
+// --settings-return-test: Settings goes back to where it was opened from (see SettingsReturnTest).
+if args.contains("--settings-return-test") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    AppSettings.ephemeralSuite = "snipboard.settingstest.\(ProcessInfo.processInfo.processIdentifier)"
+    ClipStore.rootOverride = FileManager.default.temporaryDirectory.appendingPathComponent("snipboard-settingstest-\(ProcessInfo.processInfo.processIdentifier)")
+    app.setActivationPolicy(.accessory)
+    let t = SettingsReturnTest()
+    app.delegate = t
+    app.run()
+}
+
 if let out = argValue("--screenshot") {
     if (argValue("--state") ?? "").hasPrefix("clipboard") || argValue("--state") == "mainclip" {
         ClipStore.rootOverride = FileManager.default.temporaryDirectory.appendingPathComponent("snipboard-shot-\(ProcessInfo.processInfo.processIdentifier)")

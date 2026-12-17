@@ -39,6 +39,11 @@ enum AISettings {
             items.append(FluentMenuItem(glyph: .add, title: "Add Action…") { AIWindow.open("New action", ActionView(action: AIAction(), isNew: true)) })
             FluentMenu.show(items, below: anchor, alignLeft: false)
         })
+        // The same help page as the Linux version (help/ai-help.html, copied into the Intel app by make-app.sh).
+        if let help = Bundle.main.url(forResource: "ai-help", withExtension: "html") {
+            r.append(SettingsCard.button("Help with AI models", "Addresses for each kind of server, API keys, and how the thinking switches work.",
+                                         buttonTitle: "Open help") { NSWorkspace.shared.open(help) })
+        }
         return r
     }
 

@@ -301,7 +301,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         }
         view.onOpenSettings = { [weak self] in
             self?.close()
-            (NSApp.delegate as? AppDelegate)?.openSettings()
+            (NSApp.delegate as? AppDelegate)?.openSettings(fromPanel: true)
         }
         view.onTextExtractor = { [weak self] in
             self?.close()
