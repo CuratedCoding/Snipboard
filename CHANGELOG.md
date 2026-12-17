@@ -2,6 +2,16 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Linux 0.9.5 (2026-12-17)
+
+- **Clipboard history inside the SnipBoard window:** its Clipboard history button now shows your history in the window, as on the Mac. Click a tile to choose it, double-click to paste it into the app you were using. Click the button again or press Esc to go back; a snip you were editing stays as it was. The floating clipboard is unchanged.
+- **Settings is a page of the SnipBoard window**, with a back arrow, instead of a separate window. It goes back to where you opened it from, with the back arrow, Esc or the window's X: the start page, the snip you were editing, the clipboard page, or the floating clipboard. Opened from the tray menu with no window open, it closes the window.
+- The screenshots folder and border options in Settings open and close with an arrow.
+- Picture tiles have **Open in SnipBoard Editor** in their menu.
+- Settings is light, like the rest of the SnipBoard window; the theme setting is for the floating clipboard.
+
+(0.9.4 was not released on its own.)
+
 ## Mac 2.2.1 (2026-12-17)
 
 - **Menu bar icon** with the same menu as the Linux tray icon: New snip, Text extractor, Clipboard history, Open SnipBoard, Settings and Quit SnipBoard.

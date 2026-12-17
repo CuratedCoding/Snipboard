@@ -71,7 +71,8 @@ Item {
         }
     }
 
-    // The card itself: one click pastes (floating panel), or checks the tile in Select mode; right-click: menu.
+    // The card itself: one click pastes (floating panel) or chooses it (clipboard page), or checks the tile in Select
+    // mode; right-click: menu.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -84,9 +85,10 @@ Item {
             if (t.selectMode) panel.toggleSelection(t.itemId, (m.modifiers & Qt.ShiftModifier) !== 0)
             else panel.tileClicked(t)
         }
-        // While the AI box is open a click chooses the tile; a double-click still pastes it (as on the Mac).
+        // While the AI box is open, or on the Snipper Interface's clipboard page, a click chooses the tile and a
+        // double-click pastes it (as on the Mac).
         onDoubleClicked: function (m) {
-            if (m.button === Qt.LeftButton && panel.aiActive && !t.selectMode) panel.paste([t.itemId], false)
+            if (m.button === Qt.LeftButton && (panel.aiActive || panel.embedded) && !t.selectMode) panel.paste([t.itemId], false)
         }
     }
 

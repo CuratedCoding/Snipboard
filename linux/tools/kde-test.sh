@@ -71,8 +71,15 @@ check "(KDE holds Meta+V and Meta+Shift+S)" "holder $METAV | grep -q show-on-mou
 $BIN --background --clipboard-store "$STORE" >"$OUT/run2.log" 2>&1 & APP=$!
 sleep 3
 check "a start without its snip shortcut says so" "grep -q 'Meta+Shift+S: Another app' $OUT/run2.log"
-sb --settings; sleep 1
-W=$(win '^SnipBoard Settings$'); eval "$(xdotool getwindowgeometry --shell "$W")"; echo "      settings at $X,$Y ${WIDTH}x$HEIGHT"
+# Settings is a page of the Snipper Interface. The clicks below were measured on a 620 × 760 page, so the window is
+# given that size (it opens 560 wide and as tall as the snipping settings).
+settingspage() {
+  sb --settings; sleep 1
+  W=$(win '^SnipBoard$'); eval "$(xdotool getwindowgeometry --shell "$W")"; echo "      settings at $X,$Y ${WIDTH}x$HEIGHT"
+  xdotool windowmove "$W" 330 60; xdotool windowsize "$W" 620 760; sleep 0.8
+  eval "$(xdotool getwindowgeometry --shell "$W")"
+}
+settingspage
 shot settings-problem
 click() { xdotool mousemove $((X + $1)) $((Y + $2)) click 1; sleep 0.8; }
 click 505 714                       # Fix… (snipping toolbar)
@@ -83,7 +90,7 @@ overlay() { win '^SnipBoard Snip'; }
 key super+shift+s
 check "Meta+Shift+S now opens the snipping toolbar" "[ -n \"\$(overlay)\" ]"
 key Escape
-W=$(win '^SnipBoard Settings$'); xdotool windowactivate --sync "$W"; sleep 0.5
+W=$(win '^SnipBoard$'); xdotool windowactivate --sync "$W"; sleep 0.5
 xdotool mousemove $((X + 200)) $((Y + 300)); for i in 1 2 3; do xdotool click 5; sleep 0.2; done; sleep 0.5
 # Changing a shortcut finishes on the key press itself: the Settings window keeps the keyboard and nothing else is
 # clicked. Num Lock on and keys pressed slowly one by one, as a person does.
@@ -132,8 +139,7 @@ sleep 3
 key super+v
 check "it still does after KDE's shortcuts and SnipBoard start again" "[ -n \"\$(panel)\" ] && ! grep -q Another $OUT/run3.log && ! holder $METAV | grep -q show-on"
 key Escape
-sb --settings; sleep 1
-W=$(win '^SnipBoard Settings$'); eval "$(xdotool getwindowgeometry --shell "$W")"
+settingspage
 xdotool mousemove $((X + 200)) $((Y + 300)); for i in 1 2 3; do xdotool click 5; sleep 0.2; done; sleep 0.5
 click 505 634; key super+shift+v
 shot give-back
@@ -145,8 +151,7 @@ key Escape
 
 # ---- A second shortcut ----
 opensettings() {
-  sb --settings; sleep 1
-  W=$(win '^SnipBoard Settings$'); eval "$(xdotool getwindowgeometry --shell "$W")"
+  settingspage
   xdotool mousemove $((X + 200)) $((Y + 300)); for i in 1 2 3; do xdotool click 5; sleep 0.2; done; sleep 0.5
 }
 second() { grep -q "\"$1Shortcut2\": \"$2\"" "$STORE/settings.json"; }

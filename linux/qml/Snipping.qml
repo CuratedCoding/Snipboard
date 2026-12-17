@@ -295,10 +295,22 @@ Item {
         const w = getMain()
         w.present()
     }
+    // Settings: a page of the main window (the tray menu, the clipboard's ··· menu, Text Extractor, `snipboard
+    // --settings`). It goes back to the page that was showing, or closes the window if none was open; from the
+    // floating clipboard, the clipboard comes back too (Mac: AppDelegate.openSettings(fromPanel:)).
+    function openSettings(section, fromPanel) {
+        const open = mainWin !== null && mainWin.visible
+        getMain().showSettings(section, { page: open ? mainWin.page : null, reopenPanel: fromPanel === true })
+    }
+    // "Open in SnipBoard Editor" on a picture tile in the floating panel.
+    function openClipImage(clipEngine, itemId) {
+        const doc = clipEngine.imageDoc(itemId)
+        if (doc !== "") openInEditor(doc, 0)
+    }
     // Opens a picture in the main window, or in a new window when "Multiple windows" is on and the main window
     // already shows a snip (Mac: EditorWindows.open).
     function openInEditor(doc, scale) {
-        if (cfg.multipleWindows && mainWin && mainWin.visible && mainWin.page === "editor") {
+        if (cfg.multipleWindows && mainWin && mainWin.visible && mainWin.hasSnip) {
             const w = makeWindow()
             extraWins = extraWins.concat([w])
             w.x = mainWin.x + 24
@@ -337,7 +349,18 @@ Item {
             return
         }
         const w = getMain()
-        if (state.startsWith("editor")) {
+        if (state.startsWith("settings")) {
+            // As the Mac's Settings pictures: 560 wide.
+            w.width = 560
+            w.height = 642
+            w.placed = true
+        } else if (state === "snipper-clipboard") {
+            // As the Mac's clipboard page picture: 620 × 700 with its 32 px title bar.
+            w.width = 620
+            w.height = 668
+            w.placed = true
+            w.present()
+        } else if (state.startsWith("editor")) {
             w.width = state === "editor-compact" ? 700 : 1000
             w.height = 608
             w.placed = true

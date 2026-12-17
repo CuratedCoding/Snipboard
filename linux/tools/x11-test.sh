@@ -125,11 +125,13 @@ if [ -n "$P" ]; then
 fi
 
 # ---- Stage 3: Settings ----
-settings() { xdotool search --onlyvisible --name '^SnipBoard Settings$' 2>/dev/null | head -1; }
+# Settings is a page of the Snipper Interface ("SnipBoard"), 560 wide while it's shown.
+settings() { xdotool search --onlyvisible --name '^SnipBoard$' 2>/dev/null | head -1; }
+width() { xdotool getwindowgeometry --shell "$1" 2>/dev/null | sed -n 's/^WIDTH=//p'; }
 $BIN --settings --clipboard-store "$STORE" >/dev/null 2>&1
 sleep 1.5
 S=$(settings)
-check "snipboard --settings opens the running SnipBoard's Settings window" "[ -n \"$S\" ] && [ -z \"\$(panel)\" ]"
+check "snipboard --settings opens Settings in the running SnipBoard's Snipper Interface" "[ -n \"$S\" ] && [ \"\$(width $S)\" = 560 ] && [ -z \"\$(panel)\" ]"
 if [ -n "$S" ]; then
     xdotool windowactivate --sync "$S"; sleep 0.4
     # Tab order: 6 snipping controls (switches and Open folder), the sign-in switch, "Add another" and Change for
@@ -150,7 +152,7 @@ if [ -n "$S" ]; then
     check "turned back on, copies are recorded again" "grep -q 'history back on' $STORE/index.json"
     xdotool windowactivate --sync "$S"; sleep 0.3
     key Escape
-    check "Esc closes Settings and SnipBoard keeps running" "[ -z \"\$(settings)\" ] && kill -0 $APP"
+    check "opened with no window open, Esc closes Settings' window, and SnipBoard keeps running" "[ -z \"\$(settings)\" ] && kill -0 $APP"
 fi
 xdotool windowactivate --sync "$TWIN"; sleep 0.4
 key super+shift+b
@@ -222,6 +224,68 @@ if [ -n "$M" ]; then
     check "a snip from the window opens in the editor" "[ -n \"\$(mainwin)\" ] && [ \"\$(pngsize $OUT/snip2.png)\" = 240x180 ] && [ \$(saved) = 2 ]"
     xdotool windowactivate --sync "$(mainwin)"; sleep 0.3
     key alt+F4; sleep 0.6
+fi
+# The clipboard page (Mac: the Clipboard history button switches the window to clipboard history).
+printf 'Pasted from the clipboard page' | copy -t UTF8_STRING
+xdotool windowactivate --sync "$TWIN"; sleep 0.4
+$BIN --clipboard-store "$STORE" >/dev/null 2>&1
+sleep 1.2
+M=$(mainwin)
+if [ -n "$M" ]; then
+    eval "$(xdotool getwindowgeometry --shell "$M")"
+    # (openbox: xdotool's Y is 22 px below the top of the window's inside)
+    xdotool mousemove $((X + 380)) $((Y + 2)) click 1; sleep 1
+    eval "$(xdotool getwindowgeometry --shell "$M")"; echo "      window now $X,$Y ${WIDTH}x$HEIGHT"
+    import -window "$M" "$OUT/clipboard-page.png" 2>/dev/null
+    check "Clipboard history shows the history in the window, which grows to 560 x 640, and not the panel" "[ \$WIDTH = 560 ] && [ \$HEIGHT = 640 ] && [ -z \"\$(panel)\" ]"
+    xdotool type --delay 80 page; sleep 0.8
+    xdotool mousemove $((X + 300)) $((Y + 183)) click 1; sleep 1
+    check "typing searches it; one click on a tile only chooses it" "! typed | grep -q 'clipboard page' && [ -n \"\$(mainwin)\" ]"
+    xdotool mousemove $((X + 300)) $((Y + 183)) click --repeat 2 --delay 80 1; sleep 1.5
+    check "a double-click pastes it into the app used before, and the window stays" "typed | grep -q 'Pasted from the clipboard page' && [ -n \"\$(mainwin)\" ] && [ -z \"\$(panel)\" ]"
+    xdotool windowactivate --sync "$M"; sleep 0.3
+    key Escape                          # closes the search (a second Esc would close the page)
+    xdotool mousemove $((X + 300)) $((Y + 318)) click 3; sleep 0.8   # the third tile, a snip
+    import -window "$M" "$OUT/clipboard-page-menu.png" 2>/dev/null
+    xdotool mousemove $((X + 340)) $((Y + 318 + 171)) click 1; sleep 1.2   # Open in SnipBoard Editor
+    eval "$(xdotool getwindowgeometry --shell "$M")"
+    check "Open in SnipBoard Editor on a picture tile opens it in the editor (${WIDTH} x ${HEIGHT})" "[ \$WIDTH -ge 660 ] && [ \$HEIGHT -ge 388 ]"
+    xdotool windowactivate --sync "$M"; sleep 0.3
+    key alt+F4; sleep 0.6
+fi
+# Settings goes back to where it was opened from (Mac: SettingsReturn): from the floating clipboard, the clipboard
+# comes back; from the window's own ··· menu, the X goes back to the page instead of closing the window.
+$BIN --clipboard-store "$STORE" >/dev/null 2>&1
+sleep 1.2
+M=$(mainwin)
+$BIN --clipboard --clipboard-store "$STORE" >/dev/null 2>&1
+sleep 1
+P=$(panel)
+if [ -n "$M" ] && [ -n "$P" ]; then
+    eval "$(xdotool getwindowgeometry --shell "$P")"
+    xdotool mousemove $((X + 296)) $((Y + 31)) click 1; sleep 0.8          # ···
+    xdotool mousemove $((X + 250)) $((Y + 151)) click 1; sleep 1.5         # Clipboard Settings
+    check "the clipboard's Clipboard Settings opens Settings in the window, and the clipboard closes" "[ \"\$(width $M)\" = 560 ] && [ -z \"\$(panel)\" ]"
+    xdotool windowactivate --sync "$M"; sleep 0.3
+    key Escape; sleep 0.8
+    check "Esc goes back to the window's start page at its own size, and the clipboard opens again" "[ \"\$(width $M)\" = 518 ] && [ -n \"\$(panel)\" ]"
+    key Escape
+    xdotool windowactivate --sync "$M"; sleep 0.3
+    eval "$(xdotool getwindowgeometry --shell "$M")"
+    xdotool mousemove $((X + 474)) $((Y + 1)) click 1; sleep 0.8           # ··· (openbox: Y is 22 px low)
+    xdotool mousemove $((X + 420)) $((Y + 75)) click 1; sleep 1.5          # Settings
+    check "the window's ··· menu opens Settings" "[ \"\$(width $M)\" = 560 ]"
+    key alt+F4; sleep 0.8
+    check "the X in Settings goes back to the start page instead of closing the window" "[ -n \"\$(mainwin)\" ] && [ \"\$(width $M)\" = 518 ]"
+    key alt+F4; sleep 0.6
+    check "the X on the start page closes the window" "[ -z \"\$(mainwin)\" ]"
+    $BIN --settings --clipboard-store "$STORE" >/dev/null 2>&1
+    sleep 1.5
+    xdotool windowactivate --sync "$(mainwin)"; sleep 0.3
+    key alt+F4; sleep 0.8
+    check "opened with no window open, the X in Settings closes the window" "[ -z \"\$(mainwin)\" ] && kill -0 $APP"
+else
+    check "the window and the clipboard open for the Settings checks" "false"
 fi
 $BIN --snip --clipboard-store "$STORE" >/dev/null 2>&1
 sleep 1

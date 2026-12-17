@@ -242,12 +242,16 @@ double device_pixel_ratio() {
     return s ? s->devicePixelRatio() : 1.0;
 }
 
+// The window with this title; with several (Snipper Interface windows are all "SnipBoard"), the active one.
 std::uint64_t window_id(rust::Str title) {
     const QString t = QString::fromUtf8(title.data(), static_cast<qsizetype>(title.size()));
+    QWindow *found = nullptr;
     for (QWindow *w : QGuiApplication::topLevelWindows()) {
-        if (w->title() == t) return static_cast<std::uint64_t>(w->winId());
+        if (w->title() != t) continue;
+        if (w->isActive()) return static_cast<std::uint64_t>(w->winId());
+        if (!found) found = w;
     }
-    return 0;
+    return found ? static_cast<std::uint64_t>(found->winId()) : 0;
 }
 
 void app_quit() { QGuiApplication::quit(); }

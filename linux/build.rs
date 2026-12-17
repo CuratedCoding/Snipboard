@@ -1,7 +1,7 @@
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 fn main() {
-    CxxQtBuilder::new_qml_module(QmlModule::new("SnipBoard").qml_files(["qml/main.qml", "qml/Glyph.qml", "qml/Tip.qml", "qml/FullText.qml", "qml/IconButton.qml", "qml/Tile.qml", "qml/FluentMenu.qml", "qml/SearchBox.qml", "qml/ConfirmDialog.qml", "qml/Toggle.qml", "qml/StdButton.qml", "qml/SettingsCard.qml", "qml/ShortcutCard.qml", "qml/SettingsHeader.qml", "qml/SettingsWindow.qml", "qml/FluentTheme.qml", "qml/FluentButton.qml", "qml/ModeToggle.qml", "qml/CaptureBar.qml", "qml/ExtractorBar.qml", "qml/CaptureOverlay.qml", "qml/Snipping.qml", "qml/Toast.qml", "qml/SnipperWindow.qml", "qml/Editor.qml", "qml/AiBox.qml", "qml/TextBox.qml", "qml/ModelSetup.qml", "qml/BuiltinSetup.qml", "qml/ActionEditor.qml"]))
+    CxxQtBuilder::new_qml_module(QmlModule::new("SnipBoard").qml_files(["qml/main.qml", "qml/Glyph.qml", "qml/Tip.qml", "qml/FullText.qml", "qml/IconButton.qml", "qml/Tile.qml", "qml/FluentMenu.qml", "qml/SearchBox.qml", "qml/ConfirmDialog.qml", "qml/Toggle.qml", "qml/StdButton.qml", "qml/SettingsCard.qml", "qml/ShortcutCard.qml", "qml/SettingsHeader.qml", "qml/SettingsPage.qml", "qml/ClipTheme.qml", "qml/ClipboardView.qml", "qml/FluentTheme.qml", "qml/FluentButton.qml", "qml/ModeToggle.qml", "qml/CaptureBar.qml", "qml/ExtractorBar.qml", "qml/CaptureOverlay.qml", "qml/Snipping.qml", "qml/Toast.qml", "qml/SnipperWindow.qml", "qml/Editor.qml", "qml/AiBox.qml", "qml/TextBox.qml", "qml/ModelSetup.qml", "qml/BuiltinSetup.qml", "qml/ActionEditor.qml"]))
         .qt_module("Quick")
         .qt_module("Widgets")
         .qt_module("Network")

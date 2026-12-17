@@ -1,12 +1,15 @@
-// The Settings window (Mac: SettingsView, the Settings page of the main window). Same cards and wording, with only
-// the settings that exist on Linux so far: recording and text extractor settings arrive with those features. Opened from the tray icon, the clipboard's ··· menu ("Clipboard Settings") or `snipboard --settings`.
+// Settings (Mac: SettingsView, the Settings page of the main window): a page of the Snipper Interface with the
+// Mac's back arrow, the same cards and wording, and only the settings that exist on Linux so far. Opened from the
+// Snipper Interface's ··· menu, the tray icon, the clipboard's ··· menu ("Clipboard Settings") or `snipboard --settings`.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Dialogs
 
-Window {
+FocusScope {
     id: sw
+    // The Snipper Interface window the page is in.
+    required property var host
     required property var backend
     property var snipper: null
     // The AI models and saved actions (Ai.config).
@@ -17,15 +20,7 @@ Window {
     function setOption(name, value) { if (snipper) snipper.setOption(name, JSON.stringify(value)) }
     property string fontFamily: Application.font.family
     readonly property bool shot: backend.screenshot !== ""
-    title: "SnipBoard Settings"
-    flags: Qt.Window
-    transientParent: null
-    width: shot ? 500 : 620
-    height: shot ? 798 : 760
-    minimumWidth: 420
-    minimumHeight: 360
-    color: pageTheme.windowBg
-    visible: false
+    signal backRequested()
 
     property var cfg: ({})
     function reload() {
@@ -33,83 +28,70 @@ Window {
         if (snipper) snipper.refresh()
     }
 
-    // Opens (or brings forward) the window; "clipboard" or "textExtractor" scrolls to that section.
+    // Shows the page from the top, or with "clipboard", "textExtractor" or "ai" that section at the top.
     function open(section) {
         reload()
         loginError = ""
-        if (!visible) {
-            fitToScreen()
-            show()
-        }
-        raise()
-        requestActivate()
-        if (!shot) activateTimer.restart()
         Qt.callLater(function () {
             const head = section === "clipboard" ? clipboardHeader : section === "textExtractor" ? textExtractorHeader
                        : section === "ai" ? aiHeader : null
             sw.scrollTo(head)
         })
     }
-    // Keeps the window, title bar included, inside the usable part of the screen under the mouse (above the panel),
-    // so on a small screen (1024×768, or a remote-desktop screen) it gets shorter and the page scrolls instead.
-    readonly property int titleBarH: 32
-    property bool placed: false
     // Puts a section's header at the top (its position in the page, not in its column).
     function scrollTo(head) {
         flick.contentY = head ? Math.max(0, Math.min(head.mapToItem(content, 0, 0).y - 20, flick.contentHeight - flick.height)) : 0
     }
 
-    function fitToScreen() {
-        if (shot || !snipper) return
-        const s = JSON.parse(snipper.screenAt())
-        const a = { x: s.ax !== undefined ? s.ax : 0, y: s.ay !== undefined ? s.ay : 0, w: s.aw || 1280, h: s.ah || 800 }
-        const w = Math.max(minimumWidth, Math.min(width, a.w - 16))
-        // Window managers differ on whether the title bar goes above the asked-for position (KWin) or below it
-        // (openbox), so a title bar's room is kept at both ends and the window fits either way.
-        const h = Math.max(minimumHeight, Math.min(height, a.h - 2 * titleBarH - 8))
-        width = w
-        height = h
-        if (!placed || x < a.x || y - titleBarH < a.y || x + w > a.x + a.w || y + h + titleBarH > a.y + a.h) {
-            x = Math.round(a.x + (a.w - w) / 2)
-            y = Math.round(a.y + titleBarH + Math.max(0, (a.h - 2 * titleBarH - h) / 2))
-            placed = true
+    // The page's height down to the Shortcuts heading: every snipping setting shows, and the heading's gap becomes the
+    // bottom margin (Mac: heightThroughSnipping).
+    function heightThroughSnipping() {
+        rows.forceLayout()
+        return rows.y + shortcutsHeader.y + shortcutsHeader.gap
+    }
+
+    // Leaving the page or the window stops recording a shortcut.
+    function closing() {
+        if (recording) stopRecording()
+        menu.close()
+    }
+    onVisibleChanged: if (!visible) closing()
+    Connections {
+        target: sw.host
+        function onActiveChanged() {
+            if (sw.host.active) { if (sw.visible) sw.reload() }
+            else if (sw.recording) sw.stopRecording()
         }
     }
-    Timer { id: activateTimer; interval: 60; onTriggered: sw.backend.activateWindow(sw.title) }
 
-    onActiveChanged: {
-        if (active) reload()
-        else if (recording) stopRecording()
-    }
-
-    // Windows 11 Settings colours, as the Mac app uses them (Fluent.swift); dark ones from Windows 11's dark pageTheme.
+    // Windows 11 Settings colours, as the Mac app uses them (Fluent.swift). Like the rest of the Snipper Interface,
+    // the page stays light whatever the theme (the theme is for the clipboard panel).
     QtObject {
         id: pageTheme
-        readonly property bool dark: sw.backend.state === "settings-dark" || (!sw.shot && (sw.backend.theme === "dark"
-                                     || (sw.backend.theme !== "light" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)))
-        readonly property color windowBg: dark ? "#202020" : "#F3F3F3"
-        readonly property color card: dark ? "#2B2B2B" : "#FBFBFB"
-        readonly property color cardStroke: dark ? "#1D1D1D" : "#E5E5E5"
-        readonly property color text: dark ? "#FFFFFF" : "#1A1A1A"
-        readonly property color secondary: dark ? "#C8C8C8" : "#5D5D5D"
-        readonly property color disabled: dark ? Qt.rgba(1, 1, 1, 0.36) : "#A0A0A0"
-        readonly property color accent: dark ? "#60CDFF" : "#0067BF"
-        readonly property color accentHover: dark ? "#5AB8E5" : "#1975C8"
-        readonly property color hyperlink: dark ? "#99EBFF" : "#003E92"
-        readonly property color warning: dark ? "#FF99A4" : "#C42B1C"
-        readonly property color controlFill: dark ? "#2D2D2D" : "#FBFBFB"
-        readonly property color controlFillHover: dark ? "#323232" : "#F6F6F6"
-        readonly property color controlFillPressed: dark ? "#272727" : "#F5F5F5"
-        readonly property color controlStroke: dark ? "#353535" : "#E5E5E5"
-        readonly property color controlStrokeBottom: dark ? "#2A2A2A" : "#CCCCCC"
-        readonly property color subtleHover: dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.037)
-        readonly property color subtlePressed: dark ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(0, 0, 0, 0.024)
-        readonly property color toggleOffStroke: dark ? "#9E9E9E" : "#8A8A8A"
-        readonly property color toggleOffKnob: dark ? "#CFCFCF" : "#5D5D5D"
-        readonly property color toggleOnKnob: dark ? "#000000" : "#FFFFFF"
+        readonly property bool dark: false
+        readonly property color windowBg: "#F3F3F3"
+        readonly property color card: "#FBFBFB"
+        readonly property color cardStroke: "#E5E5E5"
+        readonly property color text: "#1A1A1A"
+        readonly property color secondary: "#5D5D5D"
+        readonly property color disabled: "#A0A0A0"
+        readonly property color accent: "#0067BF"
+        readonly property color accentHover: "#1975C8"
+        readonly property color hyperlink: "#003E92"
+        readonly property color warning: "#C42B1C"
+        readonly property color controlFill: "#FBFBFB"
+        readonly property color controlFillHover: "#F6F6F6"
+        readonly property color controlFillPressed: "#F5F5F5"
+        readonly property color controlStroke: "#E5E5E5"
+        readonly property color controlStrokeBottom: "#CCCCCC"
+        readonly property color subtleHover: Qt.rgba(0, 0, 0, 0.037)
+        readonly property color subtlePressed: Qt.rgba(0, 0, 0, 0.024)
+        readonly property color toggleOffStroke: "#8A8A8A"
+        readonly property color toggleOffKnob: "#5D5D5D"
+        readonly property color toggleOnKnob: "#FFFFFF"
         // For the shared menu.
-        readonly property color hover: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.045)
-        readonly property color pressed: dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.03)
+        readonly property color hover: Qt.rgba(0, 0, 0, 0.045)
+        readonly property color pressed: Qt.rgba(0, 0, 0, 0.03)
         // For the shared confirmation box (the built-in model's Delete file).
         readonly property color fieldFill: controlFill
         readonly property color tileStroke: controlStroke
@@ -141,11 +123,11 @@ Window {
         shortcutMessage = ""
         recorder.forceActiveFocus()
         // While this has the keyboard, shortcuts other apps hold arrive here too (Meta+V is KDE's until it's taken over).
-        if (snipper) snipper.grabKeyboard(title)
+        if (snipper) snipper.grabKeyboard(host.title)
     }
     function stopRecording() {
         recording = false
-        if (snipper) snipper.releaseKeyboard(title)
+        if (snipper) snipper.releaseKeyboard(host.title)
         if (recordButton) recordButton.forceActiveFocus()
         else page.forceActiveFocus()
     }
@@ -199,13 +181,16 @@ Window {
         if (shortcutMessage !== "" && shortcutMessageId === id) return shortcutMessageIsWarning ? pageTheme.warning : pageTheme.secondary
         return recording && recordingId === id ? pageTheme.secondary : pageTheme.warning
     }
+    // Options under a card, shown or hidden with its arrow (Mac: the folder starts open, the border options closed).
+    property bool folderExpanded: true
+    property bool borderExpanded: false
     readonly property var borderColors: ["#000000", "#FFFFFF", "#8A8A8A", "#E81123", "#FFB900", "#107C10", "#0078D4", "#881798"]
 
     Item {
         id: page
         anchors.fill: parent
         focus: true
-        Keys.onEscapePressed: if (!sw.recording && !menu.visible) sw.close()
+        Keys.onEscapePressed: if (!sw.recording && !menu.visible) sw.backRequested()
         Rectangle { anchors.fill: parent; color: pageTheme.windowBg }
 
         // Captures the new shortcut while "Change" is recording.
@@ -245,6 +230,17 @@ Window {
                 width: flick.width
                 height: rows.y + rows.height
 
+                // Back (Mac: SettingsView.backButton).
+                FluentButton {
+                    theme: pageTheme
+                    glyph: "back"
+                    tip: "Back"
+                    x: 4
+                    y: 18
+                    width: 40
+                    height: 40
+                    onClicked: sw.backRequested()
+                }
                 Text {
                     x: content.x0
                     y: 24
@@ -282,6 +278,9 @@ Window {
                         width: rows.width
                         hasToggle: true
                         title: "Automatically save original screenshots"
+                        expandable: true
+                        expanded: sw.folderExpanded
+                        onExpandClicked: sw.folderExpanded = !sw.folderExpanded
                         Toggle {
                             theme: pageTheme
                             x: parent.width - 48 - 92
@@ -292,8 +291,9 @@ Window {
                     }
                     // "Screenshots are saved to <folder> Change   [Open folder]"
                     Item {
+                        visible: sw.folderExpanded
                         width: rows.width
-                        height: 84
+                        height: visible ? 84 : 0
                         Rectangle {
                             y: -5
                             width: parent.width
@@ -380,6 +380,9 @@ Window {
                         width: rows.width
                         hasToggle: true
                         title: "Add border to each screenshot"
+                        expandable: true
+                        expanded: sw.borderExpanded
+                        onExpandClicked: sw.borderExpanded = !sw.borderExpanded
                         Toggle {
                             theme: pageTheme
                             x: parent.width - 48 - 92
@@ -390,7 +393,7 @@ Window {
                     }
                     // Border colour and thickness, under "Add border to each screenshot".
                     Item {
-                        visible: sw.scfg.addBorder === true
+                        visible: sw.borderExpanded
                         width: rows.width
                         height: visible ? 96 : 0
                         Rectangle {
@@ -475,7 +478,7 @@ Window {
                     }
 
                     // ---- Shortcuts ----
-                    SettingsHeader { theme: pageTheme; width: rows.width; text: "Shortcuts" }
+                    SettingsHeader { id: shortcutsHeader; theme: pageTheme; width: rows.width; text: "Shortcuts" }
                     SettingsCard {
                         theme: pageTheme
                         width: rows.width
@@ -967,14 +970,14 @@ Window {
         id: modelSetup
         ai: sw.ai
         theme: pageTheme
-        transientParent: sw
+        transientParent: sw.host
     }
 
     BuiltinSetup {
         id: builtinSetup
         ai: sw.ai
         theme: pageTheme
-        transientParent: sw
+        transientParent: sw.host
     }
 
     ActionEditor {
@@ -1000,7 +1003,8 @@ Window {
         Qt.callLater(() => showMenu(button, items))
     }
 
-    // Screenshot mode (--state settings, settings-clipboard, settings-text, settings-dark): the window as the Mac's pictures show it.
+    // Screenshot mode (--state settings, settings-clipboard, settings-text, settings-ai, settings-model, settings-builtin,
+    // settings-action): the page as the Mac's pictures show it.
     function takeScreenshot() {
         if (backend.state === "settings-model") {
             open("ai")
@@ -1038,7 +1042,7 @@ Window {
     Timer {
         id: actionShotTimer
         interval: 1400
-        onTriggered: sw.contentItem.grabToImage(function (r) {
+        onTriggered: sw.host.contentItem.grabToImage(function (r) {
             r.saveToFile(sw.backend.screenshot)
             Qt.quit()
         })

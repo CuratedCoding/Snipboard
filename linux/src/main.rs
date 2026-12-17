@@ -39,14 +39,14 @@ Usage: snipboard [options]
   --text-extractor          open Text Extractor, to copy the text in an area of the screen (Meta+Shift+T)
   --clipboard               open the clipboard panel (the same as Meta+Shift+V)
   --background              start without opening anything (how SnipBoard starts at login)
-  --settings                open the Settings window
+  --settings                open Settings
   --quit                    quit the running SnipBoard
   --clipboard-store <dir>   keep the clipboard history and settings in <dir> (for tests)
   --screenshot <file.png>   save a picture of one of SnipBoard's windows with sample content, then quit
   --state <name>            what the screenshot shows: clipboard, clipboard-dark, clipboard-select, clipboard-search,
                             clipboard-ai, clipboard-ai-busy, settings, settings-clipboard, settings-text,
-                            settings-ai, settings-model, settings-builtin, settings-action, settings-dark, snipper, snipper-modemenu,
-                            snipper-delaymenu, snipper-moremenu, editor, editor-compact, editor-text, capture,
+                            settings-ai, settings-model, settings-builtin, settings-action, snipper, snipper-modemenu,
+                            snipper-delaymenu, snipper-moremenu, snipper-clipboard, editor, editor-compact, editor-text, capture,
                             extractor, toast
   --help                    show this help
 

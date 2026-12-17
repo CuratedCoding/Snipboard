@@ -75,6 +75,10 @@ pub mod qobject {
         fn full_text(self: &Clipboard, id: &QString, most: i32) -> QString;
         #[qinvokable]
         fn paste(self: Pin<&mut Clipboard>, ids_json: &QString, plain_text_only: bool);
+        /// "Open in SnipBoard Editor": a picture tile as an editor document ("" if it isn't a picture).
+        #[qinvokable]
+        #[cxx_name = "imageDoc"]
+        fn image_doc(self: &Clipboard, id: &QString) -> QString;
         #[qinvokable]
         #[cxx_name = "preferredHeight"]
         fn preferred_height(self: &Clipboard) -> f64;
@@ -615,6 +619,18 @@ impl qobject::Clipboard {
 
     pub fn paste(self: Pin<&mut Self>, ids_json: &QString, plain_text_only: bool) {
         paste::paste(parse_ids(ids_json), plain_text_only);
+    }
+
+    pub fn image_doc(&self, id: &QString) -> QString {
+        let Some(id) = parse_id(id) else { return QString::default() };
+        let png = state::with_store(|s| {
+            let it = s.item(id)?.clone();
+            s.snapshot(&it).data(crate::clip::model::PNG).map(|d| d.to_vec())
+        });
+        match png {
+            Some(png) => QString::from(ffi::snip_load_png(&png).as_str()),
+            None => QString::default(),
+        }
     }
 
     pub fn preferred_height(&self) -> f64 {

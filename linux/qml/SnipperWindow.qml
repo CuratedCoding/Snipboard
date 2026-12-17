@@ -1,10 +1,12 @@
 // The Snipper Interface (Mac: MainWindowController + MainToolbar + LandingView): a light window with KDE's own title
 // bar, the tool row (New, Snip | Record, Snipping area, Delay, Text extractor, Clipboard history … See more), and
-// below it either the start tip ("Press Meta + Shift + S to start a snip") or the editor. Narrow editor windows
-// move the editing tools to a row at the bottom.
+// below it the start tip ("Press Meta + Shift + S to start a snip"), the editor or the clipboard page. Settings is a
+// page too, with a back arrow and no tool row. Narrow editor windows move the editing tools to a row at the
+// bottom.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
+import SnipBoard
 
 Window {
     id: win
@@ -12,7 +14,7 @@ Window {
     property var engine
     property var ctl
     property string fontFamily: Application.font.family
-    property string page: "landing"      // landing | editor
+    property string page: "landing"      // landing | editor | clipboard | settings
     property bool placed: false
     readonly property bool shot: engine ? engine.screenshot !== "" : false
     readonly property var cfg: ctl ? ctl.cfg : ({})
@@ -28,6 +30,8 @@ Window {
     FluentTheme { id: ft; fontFamily: win.fontFamily }
 
     readonly property bool editorMode: page === "editor"
+    // A snip is open in the editor, even while the clipboard or Settings is shown over it.
+    readonly property bool hasSnip: editor.loaded
     readonly property bool compact: width < 896
     readonly property bool useBottom: compact && editorMode
     readonly property bool cropVisible: editorMode && editor.cropping
@@ -65,6 +69,7 @@ Window {
         const s = scale > 0 ? scale : (win.screen ? win.screen.devicePixelRatio : 1)
         if (!editor.load(doc, s)) return false
         resetSize = false
+        frameBeforeSettings = null
         page = "editor"
         fitWindow(editor.imgW / s, editor.imgH / s)
         show()
@@ -89,13 +94,138 @@ Window {
         placed = true
     }
 
+    // ---- The clipboard page (Mac: toggleClipboard / closeClipboard) ----
+
+    // The page to go back to; the editor keeps its snip and edits meanwhile.
+    property string pageBeforeClipboard: "landing"
+    function toggleClipboard() {
+        if (page === "clipboard") { closeClipboard(); return }
+        if (cfg.clipboardEnabled !== true) return
+        pageBeforeClipboard = page === "settings" ? (settingsReturn.page || "landing") : page
+        if (page === "settings") frameBeforeSettings = null
+        page = "clipboard"
+        clipLoader.active = true
+        clipLoader.item.view.prepareForShow()
+        if (width < 520 || height < 520) {
+            const a = screenArea()
+            const w = Math.max(width, 560), h = Math.max(height, 640)
+            let nx = x, ny = y
+            if (nx + w > a.x + a.w || ny + h > a.y + a.h) {
+                nx = Math.round(a.x + (a.w - w) / 2)
+                ny = Math.round(a.y + (a.h - h) / 2)
+            }
+            width = w
+            height = h
+            x = nx
+            y = ny
+        }
+        clipLoader.item.view.forceActiveFocus()
+    }
+    function closeClipboard() {
+        if (page !== "clipboard") return
+        page = pageBeforeClipboard === "editor" && hasSnip ? "editor" : "landing"
+    }
+    // Clipboard history turned off while its page is shown: back to the page before.
+    onCfgChanged: if (page === "clipboard" && cfg.clipboardEnabled !== true) closeClipboard()
+
+    // ---- Settings (Mac: showSettings / closeSettings) ----
+
+    // Where Settings goes back to (back arrow, Esc or the window's X; Mac: SettingsReturn): the page it was opened
+    // from (null closes the window, when it was opened from the tray or Text Extractor with no window open), and
+    // whether the floating clipboard comes back (opened from its ··· menu).
+    property var settingsReturn: ({ page: "landing", reopenPanel: false })
+    property var frameBeforeSettings: null
+    // Settings grows the window, long and narrow, to show every snipping setting; the back arrow shrinks it back.
+    // returnTo: as settingsReturn; left out, back to the page showing now, or the window closes if it isn't open.
+    function showSettings(section, returnTo) {
+        if (page !== "settings") {
+            settingsReturn = returnTo || { page: visible ? page : null, reopenPanel: false }
+            frameBeforeSettings = { x: x, y: y, w: resetSize || !visible && page === "landing" ? 518 : width,
+                                    h: resetSize || !visible && page === "landing" ? 197 : height }
+        }
+        page = "settings"
+        settingsLoader.active = true
+        const s = settingsLoader.item
+        s.open(section)
+        if (!shot) {
+            width = 560
+            settingsFit.tries = 0
+            settingsFit.restart()
+        }
+        resetSize = false
+        show()
+        raise()
+        requestActivate()
+        s.forceActiveFocus()
+    }
+    // The height is measured once the page is 560 wide (its cards wrap their text at that width).
+    Timer {
+        id: settingsFit
+        interval: 30
+        property int tries: 0
+        onTriggered: {
+            const s = settingsLoader.item
+            if (win.page !== "settings" || !s) return
+            if (s.width !== 560 && ++tries < 20) { restart(); return }
+            const a = win.screenArea()
+            const h = Math.round(Math.min(s.heightThroughSnipping(), a.h - 2 * 32 - 8))
+            let nx = win.x, ny = win.y
+            if (!win.placed) {
+                nx = Math.round(a.x + (a.w - 560) / 2)
+                ny = Math.round(a.y + (a.h - h) / 2)
+                win.placed = true
+            }
+            nx = Math.max(a.x, Math.min(nx, a.x + a.w - 560))
+            ny = Math.max(a.y + 32, Math.min(ny, a.y + a.h - h - 8))
+            win.height = h
+            win.x = nx
+            win.y = ny
+        }
+    }
+    // The back arrow, Esc or the window's X: back to where Settings was opened from, at the window's earlier size.
+    function closeSettings() {
+        if (page !== "settings") return
+        const back = settingsReturn
+        settingsReturn = { page: "landing", reopenPanel: false }
+        if (back.page === null) {
+            page = "landing"
+            frameBeforeSettings = null
+            close()
+        } else {
+            page = back.page === "editor" && hasSnip ? "editor"
+                 : back.page === "clipboard" && cfg.clipboardEnabled === true ? "clipboard" : "landing"
+            const f = frameBeforeSettings
+            frameBeforeSettings = null
+            if (f) {
+                width = f.w
+                height = f.h
+                x = f.x
+                y = f.y
+            }
+            if (page === "clipboard") {
+                clipLoader.item.view.prepareForShow()
+                clipLoader.item.view.forceActiveFocus()
+            }
+        }
+        if (back.reopenPanel && ctl) ctl.panelWindow.openPanel()
+    }
+
     // ---- Closing (Mac: windowShouldClose / windowWillClose) ----
 
     onVisibilityChanged: if (win.visibility === Window.Minimized && ctl) ctl.panelWindow.windowMinimized()
     onClosing: function (close) {
         if (shot) return
-        if (editorMode && editor.unsaved && cfg.askToSave) {
+        // The X in Settings goes back to where Settings was opened from, like the back arrow.
+        if (page === "settings" && ctl.mainWin === win) {
             close.accepted = false
+            closeSettings()
+            return
+        }
+        if (hasSnip && editor.unsaved && cfg.askToSave) {
+            close.accepted = false
+            // Asked over the snip itself, even if the clipboard or Settings is shown.
+            closeSettings()
+            closeClipboard()
             askSave.open()
             return
         }
@@ -106,6 +236,9 @@ Window {
         menu.close()
         askSave.close()
         editor.clear()
+        if (settingsLoader.item) settingsLoader.item.closing()
+        frameBeforeSettings = null
+        settingsReturn = { page: "landing", reopenPanel: false }
         page = "landing"
         // Closing resets the window to its start page and size.
         if (ctl.mainWin === win) resetSize = true
@@ -143,7 +276,7 @@ Window {
         }
         items.push({ glyph: "folderOpen", title: "Open file", shortcut: "Ctrl+O", action: () => editor.openFile() })
         if (editorMode) items.push({ glyph: "pictures", title: "Open screenshots folder", action: () => snipper.openFolder() })
-        items.push({ glyph: "settings", title: "Settings", action: () => ctl.panelWindow.openSettings("snipping") })
+        items.push({ glyph: "settings", title: "Settings", action: () => win.showSettings("") })
         const p = moreButton.mapToItem(root, moreButton.width + 6, moreButton.height)
         menu.show(items, p.x, p.y, false)
     }
@@ -156,8 +289,8 @@ Window {
     // ---- Keyboard (Ctrl, as on Windows) ----
 
     readonly property bool editKeys: editorMode && !editor.editingText && !editor.cropping && !askSave.visible
-    Shortcut { sequence: "Ctrl+N"; enabled: !win.cropVisible; onActivated: win.newSnip() }
-    Shortcut { sequence: "Ctrl+O"; enabled: !win.cropVisible; onActivated: editor.openFile() }
+    Shortcut { sequence: "Ctrl+N"; enabled: !win.cropVisible && win.page !== "settings"; onActivated: win.newSnip() }
+    Shortcut { sequence: "Ctrl+O"; enabled: !win.cropVisible && win.page !== "settings"; onActivated: editor.openFile() }
     Shortcut { sequence: "Ctrl+Z"; enabled: win.editKeys; onActivated: editor.undo() }
     Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: win.editKeys; onActivated: editor.redo() }
     Shortcut { sequence: "Ctrl+C"; enabled: win.editKeys; onActivated: editor.copyToClipboard("", true) }
@@ -178,7 +311,7 @@ Window {
 
         Rectangle {
             id: landing
-            visible: !win.editorMode
+            visible: win.page === "landing"
             x: 0
             y: win.rowH
             width: parent.width
@@ -222,8 +355,55 @@ Window {
             height: parent.height - win.rowH - (win.useBottom ? 48 : 0)
         }
 
+        // The clipboard page (Mac: MainRootView.clipboard): its own Clipboard, so its search doesn't change the
+        // floating panel's; made the first time it's shown.
+        Loader {
+            id: clipLoader
+            active: false
+            visible: win.page === "clipboard"
+            x: 0
+            y: win.rowH
+            width: parent.width
+            height: parent.height - win.rowH
+            sourceComponent: Item {
+                readonly property alias view: clipView
+                Clipboard { id: pageEngine }
+                ClipTheme { id: pageTheme }
+                FullText {
+                    id: pageFullText
+                    backend: pageEngine
+                    snipper: win.snipper
+                    theme: pageTheme
+                    panelWindow: win
+                }
+                ClipboardView {
+                    id: clipView
+                    anchors.fill: parent
+                    embedded: true
+                    engine: pageEngine
+                    ai: win.ctl.panelWindow.aiEngine
+                    aiCfg: win.ctl.panelWindow.aiCfg
+                    appTheme: pageTheme
+                    snipping: win.ctl
+                    fullTextWindow: pageFullText
+                    hostWindow: win
+                    shot: win.shot
+                    onCloseRequested: win.closeClipboard()
+                    onSettingsRequested: function (section) { win.showSettings(section) }
+                    onEditorRequested: function (itemId) {
+                        const doc = pageEngine.imageDoc(itemId)
+                        if (doc !== "") win.showEditor(doc, 0)
+                    }
+                }
+                Connections {
+                    target: win
+                    function onPageChanged() { if (win.page !== "clipboard") { pageFullText.close(); clipView.closePopups() } }
+                }
+            }
+        }
+
         // Canvas top border.
-        Rectangle { x: 0; y: win.rowH - 1; width: parent.width; height: 1; color: ft.divider; z: 2 }
+        Rectangle { x: 0; y: win.rowH - 1; width: parent.width; height: 1; color: ft.divider; z: 2; visible: win.page !== "settings" }
 
         // ---- Bottom row (compact editor) ----
 
@@ -243,6 +423,7 @@ Window {
 
         Item {
             id: bar
+            visible: win.page !== "settings"
             width: parent.width
             height: win.rowH - 1
             z: 3
@@ -320,15 +501,12 @@ Window {
                 theme: ft
                 glyph: "clipboard"
                 tip: "Clipboard history (" + (win.cfg.clipboardShortcut || "Meta + Shift + V") + ")"
-                toggled: win.ctl ? win.ctl.panelWindow.visible : false
+                toggled: win.page === "clipboard"
                 x: textExtractorButton.x + 40
                 y: bar.by
                 width: 36
                 visible: !win.cropVisible && win.cfg.clipboardEnabled === true
-                onClicked: {
-                    if (win.ctl.panelWindow.visible) win.ctl.panelWindow.hidePanel()
-                    else win.ctl.panelWindow.openPanel()
-                }
+                onClicked: win.toggleClipboard()
             }
             readonly property real leftEnd: clipboardButton.visible ? clipboardButton.x + 40 : textExtractorButton.x + 40
 
@@ -462,6 +640,23 @@ Window {
             }
         }
 
+        // Settings (Mac: SettingsView in the main window), made the first time it's shown.
+        Loader {
+            id: settingsLoader
+            active: false
+            visible: win.page === "settings"
+            anchors.fill: parent
+            z: 4
+            sourceComponent: SettingsPage {
+                host: win
+                backend: win.engine
+                snipper: win.snipper
+                ai: win.ctl.panelWindow.aiEngine
+                fontFamily: win.fontFamily
+                onBackRequested: win.closeSettings()
+            }
+        }
+
         FluentMenu { id: menu; theme: ft }
 
         // "Do you want to save your work?" (only with "Ask to save edited screenshots" on).
@@ -527,11 +722,18 @@ Window {
     }
 
     // ---- Pictures (--screenshot … --state snipper | snipper-modemenu | snipper-delaymenu | snipper-moremenu |
-    //      editor | editor-compact) ----
+    //      snipper-clipboard | editor | editor-compact | editor-text | settings…) ----
 
     property string shotState: ""
     function takeScreenshot(state) {
         shotState = state
+        if (state.startsWith("settings")) {
+            // The Settings page takes its own pictures (some show a dialog over it).
+            showSettings("")
+            settingsLoader.item.takeScreenshot()
+            return
+        }
+        if (state === "snipper-clipboard") toggleClipboard()
         shotMenuTimer.start()
         shotTimer.start()
     }

@@ -18,7 +18,7 @@ APP=$!
 sleep 2
 $BIN --settings --clipboard-store "$T/store" >/dev/null 2>&1
 sleep 1.5
-S=$(xdotool search --onlyvisible --name '^SnipBoard Settings$' 2>/dev/null | head -1)
+S=$(xdotool search --onlyvisible --name '^SnipBoard$' 2>/dev/null | head -1)
 [ -n "$S" ] || { echo "FAIL: Settings didn't open"; cat "$T/run.log"; exit 1; }
 eval "$(xdotool getwindowgeometry --shell "$S")"   # the inside of the window; openbox's title bar sits above Y
 echo "Settings at ${X},${Y}, ${WIDTH}x${HEIGHT} on a 1024x768 screen"

@@ -54,6 +54,7 @@ Item {
         power: { s: line(8, 1.8, 8, 7.5) + "M5,3.6 A5.6,5.6 0 1,0 11,3.6 ", f: "" },
         settings: { s: poly(gear, true) + oval(5.8, 5.8, 4.4, 4.4), f: "" },
         chevronDown: { s: poly([[3.5, 6], [8, 10.5], [12.5, 6]]), f: "" },
+        chevronUp: { s: poly([[3.5, 10], [8, 5.5], [12.5, 10]]), f: "" },
         // AI (Mac: Glyph.intelligence): sparkles, a large four-point star and a small one.
         intelligence: { s: poly([[7, 2], [8.4, 6.6], [13, 8], [8.4, 9.4], [7, 14], [5.6, 9.4], [1, 8], [5.6, 6.6]], true)
                           + poly([[12.5, 1], [13.1, 2.9], [15, 3.5], [13.1, 4.1], [12.5, 6], [11.9, 4.1], [10, 3.5], [11.9, 2.9]], true), f: "" },

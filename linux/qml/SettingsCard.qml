@@ -1,6 +1,7 @@
 // One Settings card (Mac: SettingsCard): rounded box, title and grey description on the left, a control on the
 // right. At least 64 high; 4 px gap below. Controls go inside and place themselves against the right edge (48 px in
 // for switches, 16 px for buttons) and the card's middle. "link" adds a small underlined action under the text.
+// "expandable" adds the Mac's arrow at the right edge, which shows or hides the options under the card.
 import QtQuick
 
 Item {
@@ -15,6 +16,9 @@ Item {
     // A small underlined action under the text ("Add another"), if set.
     property string link: ""
     signal linkClicked()
+    property bool expandable: false
+    property bool expanded: false
+    signal expandClicked()
     readonly property real textW: Math.max(80, width - textLeft - trailingWidth - 48)
     readonly property real boxH: Math.max(64, Math.ceil(textCol.height) + 26)
     default property alias content: slot.data
@@ -90,5 +94,17 @@ Item {
         id: slot
         width: card.width
         height: card.boxH
+    }
+    FluentButton {
+        visible: card.expandable
+        theme: card.theme
+        glyph: card.expanded ? "chevronUp" : "chevronDown"
+        glyphSize: 12
+        tip: card.expanded ? "Hide options" : "Show options"
+        x: card.width - 44
+        y: Math.round(card.boxH / 2 - 16)
+        width: 32
+        height: 32
+        onClicked: card.expandClicked()
     }
 }
