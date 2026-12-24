@@ -2,6 +2,12 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Linux 0.10.2 (2026-12-23)
+
+- **Downloading the built-in model works again.** The window that asks where to store it now opens in SnipBoard's own models folder, and Choose works there straight away. In KDE it opened in the home folder instead, because the models folder is inside a hidden one; elsewhere its Open button stayed grey.
+- **The folder for screenshots** is picked in the same way.
+- **Models and settings stay yours.** A downloaded model stays in use even if a later version offers a newer file for it, and a settings file that can't be read is kept beside the new one instead of being replaced. Upgrading, reinstalling, removing and installing again are now all tested with models in place.
+
 ## Mac 2.3.2 (2026-12-23)
 
 - **Quit stays in the Dock's menu** when SnipBoard is kept in the Dock. While its window is closed, SnipBoard now still shows as running there, instead of looking closed and offering only Open.

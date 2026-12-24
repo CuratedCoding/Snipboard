@@ -50,10 +50,20 @@ impl CatalogModel {
     }
     /// What's still to download into `dir`.
     pub fn missing(&self, dir: &Path) -> Vec<Part> {
-        self.parts().filter(|p| !dir.join(p.file).metadata().is_ok_and(|md| md.len() == p.size)).collect()
+        self.parts().filter(|p| !is_model(&dir.join(p.file))).collect()
     }
 }
 
+/// A finished model file. Downloads and copies only get their name once their checksum is right, so the name says the
+/// file is whole; its size isn't compared, so that a model someone has keeps working when a later version of SnipBoard
+/// offers a newer file for it.
+fn is_model(path: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"GGUF"
+}
+
+/// Never change an id or a file name here: people have these models on their computers, and would have to download them
+/// again. A different model gets an entry of its own.
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: "qwen3-1.7b",
@@ -152,7 +162,7 @@ pub fn model_file(model: &str) -> Option<PathBuf> {
 
 pub fn is_downloaded(model: &str) -> bool {
     match catalog(model) {
-        Some(m) => model_folder(model).join(m.file).metadata().is_ok_and(|md| md.len() == m.size),
+        Some(m) => is_model(&model_folder(model).join(m.file)),
         None => model_file(model).is_some_and(|p| p.is_file()),
     }
 }
@@ -162,7 +172,7 @@ pub fn eyes_file(model: &str) -> Option<PathBuf> {
     let m = catalog(model).filter(|_| is_downloaded(model))?;
     let eyes = m.eyes?;
     let f = model_folder(model).join(eyes.file);
-    f.metadata().is_ok_and(|md| md.len() == eyes.size).then_some(f)
+    is_model(&f).then_some(f)
 }
 
 /// Deletes a downloaded model's files.
@@ -355,7 +365,9 @@ fn copy_checked(job: i32, from: &Path, dest: &Path, p: &Part, mut progress: impl
         }
         out.sync_all().map_err(|e| format!("The model couldn't be copied: {e}"))?;
         let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if done != p.size || hex != p.sha256 {
+        // (A file from an earlier version of the list has another checksum: its copy is compared with what was read.)
+        let same = if done == p.size { hex == p.sha256 } else { file_sha256(&part).as_ref() == Some(&hex) };
+        if !same {
             return Err("The copy came out damaged (its checksum didn't match), so it was deleted. The model is still in its old folder.".into());
         }
         std::fs::rename(&part, dest).map_err(|e| format!("The model couldn't be copied: {e}"))
@@ -660,6 +672,31 @@ mod tests {
     #[test]
     fn line_ends_are_trimmed() {
         assert_eq!(trim_line_ends("- one  \n- two \n\n- three"), "- one\n- two\n\n- three");
+    }
+
+    #[test]
+    fn a_model_someone_has_stays_theirs() {
+        // The names on people's disks. A changed one would make them download the model again (see CATALOG).
+        let names: Vec<_> = CATALOG.iter().flat_map(|m| m.parts().map(|p| (m.id, p.file))).collect();
+        assert_eq!(names[..3], [
+            ("qwen3-1.7b", "Qwen3-1.7B-Q4_K_M.gguf"),
+            ("qwen3.5-0.8b", "Qwen3.5-0.8B-Q4_0.gguf"),
+            ("qwen3.5-0.8b", "mmproj-Qwen3.5-0.8B-Q8_0.gguf"),
+        ]);
+        let dir = std::env::temp_dir().join(format!("snipboard-model-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = catalog("qwen3-1.7b").unwrap();
+        assert_eq!(m.missing(&dir).len(), 1);
+        std::fs::write(dir.join(format!("{}.part", m.file)), b"GGUF half").unwrap();
+        assert_eq!(m.missing(&dir).len(), 1, "an unfinished download isn't a model");
+        // Another size than the list's, as after a version with a newer file: still used.
+        std::fs::write(dir.join(m.file), b"GGUF an earlier file").unwrap();
+        assert!(m.missing(&dir).is_empty());
+        // Copied to another drive, it's checked against what was read.
+        let to = dir.join("copy.gguf");
+        copy_checked(0, &dir.join(m.file), &to, &m.parts().next().unwrap(), |_| {}).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"GGUF an earlier file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

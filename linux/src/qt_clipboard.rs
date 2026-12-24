@@ -15,6 +15,7 @@ impl ReadBuf {
 }
 
 use crate::ai_run::ai_http_event;
+use crate::aibridge::folder_picked;
 use crate::clip::monitor::clipboard_changed;
 use crate::tray_action;
 
@@ -84,6 +85,8 @@ pub mod ffi {
         /// A streaming AI request: kind 0 = body data, 1 = finished (code = QNetworkReply error, status = HTTP
         /// status), 2 = no first sign of life in time, 3 = went quiet too long.
         fn ai_http_event(id: u32, kind: u8, code: i32, status: i32, data: &[u8]);
+        /// The folder chosen in pick_folder's dialog ("" when cancelled).
+        fn folder_picked(id: u32, path: &str);
     }
 
     unsafe extern "C++" {
@@ -139,6 +142,7 @@ pub mod ffi {
         fn grab_keyboard(title: &str) -> bool;
         fn release_keyboard(title: &str);
         fn open_url(url: &str);
+        fn pick_folder(id: u32, title: &str, start: &str);
     }
 
     // Reading text (cpp/ocr_engine.cpp).

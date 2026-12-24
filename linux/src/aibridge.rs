@@ -121,11 +121,19 @@ pub mod qobject {
         #[qinvokable]
         fn download(self: Pin<&mut Ai>, model: &QString, folder: &QString) -> i32;
 
-        /// Makes SnipBoard's own models folder (if needed) and returns its file:// address, where the folder
-        /// picker opens.
+        /// Makes SnipBoard's own models folder (if needed) and returns its path, where the folder picker opens.
         #[qinvokable]
         #[cxx_name = "prepareModelsFolder"]
         fn prepare_models_folder(self: &Ai) -> QString;
+
+        /// Opens the folder picker in `start`. The answer comes as folderPicked with the returned request number.
+        #[qinvokable]
+        #[cxx_name = "pickFolder"]
+        fn pick_folder(self: Pin<&mut Ai>, title: &QString, start: &QString) -> i32;
+        /// `folder` is a path, or "" when the picker was cancelled.
+        #[qsignal]
+        #[cxx_name = "folderPicked"]
+        fn folder_picked(self: Pin<&mut Ai>, request: i32, folder: QString);
 
         /// Moves a downloaded model into another folder (a file:// address or a typed path). Reports through
         /// downloadProgress and downloadFinished with the returned request number.
@@ -162,6 +170,18 @@ use crate::clip::model::{ClipItem, ClipKind, HTML, PNG};
 use crate::pictures::{self, PictureServer};
 use crate::qt_clipboard::qt_image_info;
 use crate::state;
+
+thread_local! {
+    /// The open folder pickers' answers, by request number.
+    static PICKS: std::cell::RefCell<std::collections::HashMap<u32, Box<dyn FnOnce(String)>>> = Default::default();
+}
+
+/// Called by cpp/snip_helper.cpp when a folder picker closes.
+pub fn folder_picked(id: u32, path: &str) {
+    if let Some(answer) = PICKS.with(|p| p.borrow_mut().remove(&id)) {
+        answer(path.to_string());
+    }
+}
 
 #[derive(Default)]
 pub struct AiRust {
@@ -621,7 +641,19 @@ impl qobject::Ai {
     pub fn prepare_models_folder(&self) -> QString {
         let d = crate::builtin::models_dir();
         let _ = std::fs::create_dir_all(&d);
-        qs(&format!("file://{}", d.display()))
+        qs(&d.display().to_string())
+    }
+
+    pub fn pick_folder(self: Pin<&mut Self>, title: &QString, start: &QString) -> i32 {
+        let job = ai_run::reserve_job();
+        let thread = self.qt_thread();
+        PICKS.with(|p| {
+            p.borrow_mut().insert(job as u32, Box::new(move |folder| {
+                let _ = thread.queue(move |o| o.folder_picked(job, qs(&folder)));
+            }))
+        });
+        crate::qt_clipboard::ffi::pick_folder(job as u32, &title.to_string(), &crate::snipper::url_path(&start.to_string()));
+        job
     }
 
     pub fn move_model(self: Pin<&mut Self>, model: &QString, folder: &QString) -> i32 {

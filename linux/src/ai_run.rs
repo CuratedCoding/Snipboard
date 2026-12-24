@@ -689,7 +689,9 @@ fn new_part(dir: &std::path::Path, p: &crate::builtin::Part) -> Result<(PathBuf,
 }
 
 fn get_part(id: u32, p: &crate::builtin::Part) {
-    ffi::ai_http_start(id, "GET", p.url, &["Accept: */*".to_string()], &[], 30_000, 60_000);
+    // (For tests, SNIPBOARD_MODELS_URL is another place with the same files; their checksums are checked all the same.)
+    let url = std::env::var("SNIPBOARD_MODELS_URL").map_or_else(|_| p.url.to_string(), |base| format!("{base}/{}", p.file));
+    ffi::ai_http_start(id, "GET", &url, &["Accept: */*".to_string()], &[], 30_000, 60_000);
 }
 
 fn download_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u8]) -> Vec<(Sink, Event)> {

@@ -10,9 +10,11 @@
 #include <QBuffer>
 #include <QColor>
 #include <QDesktopServices>
+#include <QFileDialog>
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
+#include <QLineEdit>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMutex>
@@ -337,6 +339,35 @@ void release_keyboard(rust::Str title) {
     for (QWindow *w : QGuiApplication::topLevelWindows()) {
         if (w->title() == t) w->setKeyboardGrabEnabled(false);
     }
+}
+
+// QML's FolderDialog can't be used for this: in KDE it's a tree of folders that can't open in a hidden folder (it
+// starts in the home folder instead), and outside KDE its Open button stays grey in a folder without folders in it.
+// So a hidden start folder, such as SnipBoard's own models folder, gets Qt's own dialog, and others the desktop's.
+void pick_folder(std::uint32_t id, rust::Str title, rust::Str start) {
+    auto *d = new QFileDialog(nullptr, QString::fromUtf8(title.data(), title.size()));
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setFileMode(QFileDialog::Directory);
+    const QString dir = QString::fromUtf8(start.data(), start.size());
+    d->setOption(QFileDialog::ShowDirsOnly, false);
+    d->setOption(QFileDialog::DontUseNativeDialog, dir.contains(QLatin1String("/.")));
+    d->setSupportedSchemes({QStringLiteral("file")});
+    d->setLabelText(QFileDialog::Accept, QStringLiteral("Choose"));
+    if (auto *name = d->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"))) {   // (Qt's own dialog)
+        d->setLabelText(QFileDialog::FileName, QStringLiteral("Folder:"));
+        name->setPlaceholderText(QStringLiteral("The folder shown above"));
+    }
+    d->setDirectory(dir);
+    d->setWindowModality(Qt::ApplicationModal);
+    QObject::connect(d, &QDialog::finished, d, [d, id](int result) {
+        const QStringList files = d->selectedFiles();
+        const std::string path = result == QDialog::Accepted && !files.isEmpty() ? files.first().toStdString() : std::string();
+        folder_picked(id, path);
+    });
+    QWindow *owner = QGuiApplication::focusWindow();
+    d->winId();
+    if (owner && d->windowHandle()) d->windowHandle()->setTransientParent(owner);
+    d->open();
 }
 
 void open_url(rust::Str url) { QDesktopServices::openUrl(QUrl(qs(url))); }

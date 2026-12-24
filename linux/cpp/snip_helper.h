@@ -31,4 +31,6 @@ bool snip_ocr_prepare(rust::Slice<const std::uint8_t> bgr, std::uint32_t width, 
 bool grab_keyboard(rust::Str title);
 void release_keyboard(rust::Str title);
 void open_url(rust::Str url);
+// Asks for a folder, starting in `start`, and hands the answer to Rust's folder_picked ("" when cancelled).
+void pick_folder(std::uint32_t id, rust::Str title, rust::Str start);
 } // namespace snipboard

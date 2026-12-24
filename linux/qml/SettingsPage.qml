@@ -4,7 +4,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
-import QtQuick.Dialogs
 
 FocusScope {
     id: sw
@@ -333,8 +332,7 @@ FocusScope {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        folderDialog.currentFolder = sw.scfg.folderUrl || ""
-                                        folderDialog.open()
+                                        sw.folderRequest = sw.ai.pickFolder("Choose where screenshots are saved", sw.scfg.folderUrl || "")
                                     }
                                 }
                             }
@@ -1010,10 +1008,12 @@ FocusScope {
         parent: page
     }
 
-    FolderDialog {
-        id: folderDialog
-        title: "Choose where screenshots are saved"
-        onAccepted: if (sw.snipper) sw.snipper.chooseFolder(selectedFolder.toString())
+    property int folderRequest: 0
+    Connections {
+        target: sw.ai
+        function onFolderPicked(request, folder) {
+            if (request === sw.folderRequest && folder !== "" && sw.snipper) sw.snipper.chooseFolder(folder)
+        }
     }
 
     // "Add App…": the open apps and apps seen in the history that aren't excluded yet.

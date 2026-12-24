@@ -27,6 +27,7 @@ Window {
     property bool moving: false          // the busy model is being moved, not downloaded
     property string busyFolder: ""       // where it's going
     // The folder picker: for which model, and whether it's choosing where to download or where to move.
+    property int pickRequest: 0
     property string pickFor: ""
     property bool pickToMove: false
     // Test.
@@ -95,34 +96,24 @@ Window {
         return p
     }
 
-    // "file:///home/a%20b" -> "/home/a b"
-    function pathOf(url) {
-        const u = url.toString()
-        return u.startsWith("file://") ? decodeURIComponent(u.substring(7)) : u
-    }
-
     // Download: SnipBoard's own models folder is made first, and the picker opens there, so pressing Choose keeps
     // the model with SnipBoard; anyone who wants it elsewhere can go to another folder (or make one) right there.
     function startDownload(id) {
         pickFor = id
         pickToMove = false
-        folderDialog.title = "Where should " + titleOf(id) + " be stored?"
-        folderDialog.currentFolder = ai.prepareModelsFolder()
-        folderDialog.open()
+        pickRequest = ai.pickFolder("Where should " + titleOf(id) + " be stored?", ai.prepareModelsFolder())
     }
 
     function changeFolder(id, folder) {
         pickFor = id
         pickToMove = true
-        folderDialog.title = "Move " + titleOf(id) + " to another folder"
-        folderDialog.currentFolder = "file://" + folder
-        folderDialog.open()
+        pickRequest = ai.pickFolder("Move " + titleOf(id) + " to another folder", folder)
     }
 
     function begin(id, folder, move) {
         downloading = id
         moving = move
-        busyFolder = pathOf(folder)
+        busyFolder = folder
         downloadDone = 0
         downloadTotal = 1
         downloadOk = true
@@ -174,17 +165,15 @@ Window {
             bs.downloadOk = ok
             bs.downloadMessage = message
         }
+        function onFolderPicked(request, folder) {
+            if (request === bs.pickRequest && folder !== "") bs.begin(bs.pickFor, folder, bs.pickToMove)
+        }
         function onTested(request, ok, message) {
             if (request !== bs.testRequest) return
             bs.testing = false
             bs.testOk = ok
             bs.testMessage = message
         }
-    }
-
-    FolderDialog {
-        id: folderDialog
-        onAccepted: bs.begin(bs.pickFor, selectedFolder.toString(), bs.pickToMove)
     }
 
     FileDialog {

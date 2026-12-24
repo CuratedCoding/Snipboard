@@ -1,6 +1,6 @@
 [package]
 name = "snipboard"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2021"
 description = "Clipboard history and snips: the Linux version of SnipBoard"
 license = "GPL-3.0-or-later"

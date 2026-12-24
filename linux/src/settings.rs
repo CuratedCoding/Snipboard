@@ -204,8 +204,7 @@ impl Settings {
     }
 
     pub fn load(path: &std::path::Path) -> Settings {
-        let mut s: Settings =
-            std::fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+        let mut s: Settings = read_json(path).unwrap_or_default();
         if !TILE_CHOICES.contains(&s.clipboard_tiles_shown) {
             s.clipboard_tiles_shown = 0;
         }
@@ -294,6 +293,22 @@ impl Settings {
     }
 }
 
+/// Reads a settings file. One that can't be read is never lost: a copy is kept beside it before the next save writes
+/// a fresh one.
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
+    let d = std::fs::read(path).ok()?;
+    match serde_json::from_slice(&d) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            let aside = path.with_file_name(format!("{name}-unreadable-{}.json", Utc::now().timestamp()));
+            let _ = std::fs::copy(path, &aside);
+            eprintln!("Settings: {} couldn't be read ({e}); a copy was kept at {}", path.display(), aside.display());
+            None
+        }
+    }
+}
+
 /// A Tesseract language code ("eng", "chi_sim") or "auto"; it is passed to the tesseract program, so nothing else.
 pub fn valid_ocr_language(l: &str) -> bool {
     !l.is_empty() && l.len() <= 32 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '+')
@@ -338,6 +353,20 @@ mod tests {
         let old = Settings::load(&path);
         assert!(!old.clipboard_confirm_clear && old.clipboard_enabled && old.clipboard_shortcut == "Meta+Shift+V");
         assert_eq!((old.shortcut("clipboard2"), old.shortcut("snip2"), old.shortcut("textExtractor2")), ("", "", "Meta+Shift+X"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn settings_that_cant_be_read_are_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("snipboard-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["settings", "ai"] {
+            let path = dir.join(format!("{name}.json"));
+            std::fs::write(&path, "{\"profiles\": 5, \"theme\": [").unwrap();
+            if name == "ai" { crate::ai::AiConfig::load(&path).save(&path) } else { Settings::load(&path).save(&path) }
+            let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|f| f.file_name().to_string_lossy().starts_with(&format!("{name}-unreadable-")));
+            assert_eq!(std::fs::read_to_string(kept.unwrap().path()).unwrap(), "{\"profiles\": 5, \"theme\": [");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

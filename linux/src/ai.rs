@@ -148,9 +148,7 @@ impl AiConfig {
     }
 
     pub fn load(path: &std::path::Path) -> AiConfig {
-        let Some(mut c) = std::fs::read(path).ok().and_then(|d| serde_json::from_slice::<AiConfig>(&d).ok()) else {
-            return AiConfig::default();
-        };
+        let Some(mut c) = crate::settings::read_json::<AiConfig>(path) else { return AiConfig::default() };
         let old_version = c.version;
         if c.version < 1 {
             // LM Studio models still on the old default switch get the one LM Studio honours; a switch the person

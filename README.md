@@ -46,7 +46,7 @@ The pictures are drawn by the app itself, with made-up contents.
 | | Folder | Written in | Version |
 |---|---|---|---|
 | macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.3.2 |
-| Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.10.1 |
+| Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.10.2 |
 
 ## Install
 
