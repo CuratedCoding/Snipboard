@@ -5,7 +5,7 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 - **Clipboard:** a floating panel with everything you've copied. Search it, pin items, paste several in order, or paste as plain text.
 - **Snips:** capture a rectangle, window, freeform shape or the whole screen, then mark it up, crop it and share it. On the Mac, a Scrolling snip keeps capturing while a page scrolls, for pages taller than the screen.
 - **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
-- **AI (optional):** rewrite copied text. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
+- **AI (optional):** rewrite copied text, change its fonts and styles, make lists, put a picture on it, or answer questions about the text in a copied picture. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
 
 ![Taking a snip: the screen dims, and the part you drag over stays bright](docs/images/mac-snip.png)
 
@@ -45,8 +45,8 @@ The pictures are drawn by the app itself, with made-up contents.
 
 | | Folder | Written in | Version |
 |---|---|---|---|
-| macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.2.2 |
-| Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.9.6 |
+| macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.3.2 |
+| Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.10.1 |
 
 ## Install
 
@@ -58,7 +58,13 @@ Download the package for your computer from [Releases](https://github.com/Curate
 | Mac with an Intel processor | `SnipBoard-…-Intel.dmg` |
 | Debian 13 with KDE Plasma, 64-bit Intel/AMD | `snipboard_…_amd64.deb` |
 
-On a Mac, drag SnipBoard to Applications. The first time you open it, macOS blocks it until you [allow it](mac/README.md#opening-it-the-first-time). On Debian, run `sudo apt install ./snipboard_*.deb` in the folder you downloaded it to.
+On a Mac, you can also install or update it with one command in Terminal, which picks the right file and skips the macOS block ([what it does](mac/README.md#installing-with-one-command)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CuratedCoding/Snipboard/main/mac/install.sh | bash
+```
+
+Otherwise, drag SnipBoard to Applications. The first time you open it, macOS blocks it until you [allow it](mac/README.md#opening-it-the-first-time). On Debian, run `sudo apt install ./snipboard_*.deb` in the folder you downloaded it to.
 
 The Linux version hasn't been tested on other distributions, desktops or Wayland yet. Each folder's README explains how to build it.
 

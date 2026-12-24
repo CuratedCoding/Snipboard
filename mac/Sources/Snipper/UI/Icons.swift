@@ -56,7 +56,8 @@ extension Glyph {
         let g = G()
         build(g)
         ctx.saveGraphicsState()
-        let flipped = !(NSView.focusView?.isFlipped ?? true)
+        // The drawing's own direction, not the focused view's: an image drawn inside a view can differ from it.
+        let flipped = !ctx.isFlipped
         let t = NSAffineTransform()
         if flipped {
             t.translateX(by: rect.minX, yBy: rect.maxY)

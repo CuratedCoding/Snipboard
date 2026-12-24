@@ -574,7 +574,7 @@ FocusScope {
                         width: rows.width
                         hasToggle: true
                         title: "AI button"
-                        detail: "Shows the AI button in the clipboard: describe a change to a tile's text and the model you choose writes a new tile. Models are set up under AI below; they can run on this computer, another computer or an online service."
+                        detail: "Shows the AI button in the clipboard: describe a change to a tile's words or how they look, or ask about a picture, and the result is a new tile. Models are set up under AI below; they can run on this computer, another computer or an online service."
                         Toggle {
                             theme: pageTheme
                             x: parent.width - 48 - 92
@@ -711,6 +711,22 @@ FocusScope {
                             x: parent.width - 16 - 86
                             y: Math.round(parent.height / 2 - 16)
                             onClicked: builtinSetup.edit(null)
+                        }
+                    }
+                    SettingsCard {
+                        theme: pageTheme
+                        width: rows.width
+                        trailingWidth: 100
+                        title: "Picture server"
+                        detail: sw.acfg.pictures ? "Makes new pictures in the AI box. " + sw.acfg.pictures.summary
+                                : "Optional: makes new pictures when you ask the AI box for one, such as “add a picture of a lighthouse”."
+                        StdButton {
+                            theme: pageTheme
+                            text: sw.acfg.pictures ? "Edit" : "Add"
+                            width: 86
+                            x: parent.width - 16 - 86
+                            y: Math.round(parent.height / 2 - 16)
+                            onClicked: pictureSetup.edit()
                         }
                     }
                     SettingsCard {
@@ -980,6 +996,13 @@ FocusScope {
         transientParent: sw.host
     }
 
+    PictureSetup {
+        id: pictureSetup
+        ai: sw.ai
+        theme: pageTheme
+        parent: page
+    }
+
     ActionEditor {
         id: actionEditor
         ai: sw.ai
@@ -1004,7 +1027,7 @@ FocusScope {
     }
 
     // Screenshot mode (--state settings, settings-clipboard, settings-text, settings-ai, settings-model, settings-builtin,
-    // settings-action): the page as the Mac's pictures show it.
+    // settings-pictures, settings-action): the page as the Mac's pictures show it.
     function takeScreenshot() {
         if (backend.state === "settings-model") {
             open("ai")
@@ -1016,6 +1039,12 @@ FocusScope {
             open("ai")
             builtinSetup.showSample()
             builtinShotTimer.start()
+            return
+        }
+        if (backend.state === "settings-pictures") {
+            open("ai")
+            pictureSetup.edit()
+            actionShotTimer.start()
             return
         }
         if (backend.state === "settings-action") {

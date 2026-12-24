@@ -58,6 +58,7 @@ final class SettingsView: NSView {
     func reload() {
         rows.forEach { $0.removeFromSuperview() }
         rows = buildRows()
+        shownPermissions = Self.permissionState()
         rows.forEach { doc.addSubview($0) }
         needsLayout = true
     }
@@ -140,7 +141,7 @@ final class SettingsView: NSView {
         r.append(SectionHeader("Shortcuts"))
         // Replaces Windows' "Use the Print screen key..." row: on a Mac the app must be
         // running for its shortcuts, so it can start when you sign in.
-        let loginNote = LoginItem.needsApproval ? "Waiting for approval in System Settings › General › Login Items." :
+        let loginNote = s.openAtLogin && !LoginItem.isEnabled ? "Needs Login Items. See Permissions below." :
             "Shortcuts work right after you sign in, without opening \(AppInfo.name) first."
         r.append(SettingsCard.toggle("Open \(AppInfo.name) when you sign in", loginNote, s.openAtLogin) { [weak self] v in
             s.openAtLogin = v
@@ -196,13 +197,6 @@ final class SettingsView: NSView {
             items.append(FluentMenuItem(glyph: .add, title: "Add App…") { [weak self] in self?.addExcludedApp() })
             FluentMenu.show(items, below: anchor, alignLeft: false)
         })
-        let canPaste = ClipPaster.canPostKeystrokes
-        r.append(SettingsCard.button("Paste into other apps", canPaste ? "Allowed. Choosing an item pastes it into the app you were using."
-                                        : "Needs Accessibility permission. Until it's allowed, a chosen item is copied and you press ⌘V.",
-                                     buttonTitle: canPaste ? "Open System Settings" : "Allow") {
-            if canPaste, let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
-            else { ClipPaster.requestAccess() }
-        })
         if let access = ClipboardMonitor.shared.accessDescription {
             r.append(SettingsCard.button("Clipboard access", access, buttonTitle: "Open System Settings") {
                 if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security") { NSWorkspace.shared.open(u) }
@@ -214,7 +208,7 @@ final class SettingsView: NSView {
         #endif
 
         r.append(SectionHeader("Behavior"))
-        r.append(SettingsCard.toggle("Hold \u{2318}Q to quit", "A quick \u{2318}Q (or Quit in the Dock) only hides \(AppInfo.name), so its shortcuts keep working. Hold \u{2318}Q to quit.",
+        r.append(SettingsCard.toggle("Hold \u{2318}Q to quit", "A quick \u{2318}Q only hides \(AppInfo.name), so its shortcuts keep working. To quit, hold \u{2318}Q, or right-click its Dock or menu bar icon and choose Quit.",
                                      s.holdToQuit) { s.holdToQuit = $0 })
         r.append(SettingsCard.dropdown("Show the toolbar on", "The floating toolbar that appears when you use a shortcut.",
                                        value: s.toolbarOnMouseDisplay ? "Display with the mouse" : "Main display") { [weak self] anchor in
@@ -261,16 +255,61 @@ final class SettingsView: NSView {
         })
 
         r.append(SectionHeader("Permissions"))
-        let granted = Permissions.hasScreenRecording
-        r.append(SettingsCard.button("Screen Recording", granted ? "Allowed. Screenshots, recordings and Text Extractor can see your screen." : "Not allowed yet. \(AppInfo.name) can't capture your screen until you turn it on.",
-                                     buttonTitle: granted ? "Open System Settings" : "Allow") {
-            // Already allowed: asking again does nothing, so go straight to System Settings.
-            if Permissions.hasScreenRecording || !Permissions.requestScreenRecording() { Permissions.openScreenRecordingSettings() }
-        })
+        r += Permissions.Kind.allCases.flatMap { permissionCards($0) }
 
         r.append(AboutView())
         return r
     }
+
+    /// One permission: whether it's allowed, what it's for, and a button to its page in System Settings.
+    private func permissionCards(_ k: Permissions.Kind) -> [SettingsCard] {
+        let ok = Permissions.isAllowed(k), name = AppInfo.name
+        let detail: String
+        switch k {
+        case .screenRecording:
+            detail = ok ? "Allowed. Screenshots, recordings and Text Extractor can see your screen."
+                : "Not allowed. \(name) can't capture your screen until you turn it on and restart \(name). \(Permissions.looksOnAdvice)"
+        case .accessibility:
+            detail = ok ? "Allowed. Choosing an item in the clipboard pastes it into the app you were using."
+                : "Not allowed. Until it is, a chosen clipboard item is copied and you press ⌘V, and Emoji is unavailable. \(Permissions.looksOnAdvice)"
+        case .microphone:
+            detail = ok ? "Allowed. Screen recordings can include your voice."
+                : Permissions.isWanted(k) ? "Not allowed. Screen recordings won't include your voice."
+                : "Not allowed, and only needed to record your voice with the screen."
+        case .loginItems:
+            detail = ok ? "Allowed. \(name) opens when you sign in."
+                : LoginItem.needsApproval ? "Waiting for your approval in System Settings › General › Login Items."
+                : Permissions.isWanted(k) ? "Not on, so \(name) doesn't open when you sign in."
+                : "Off. To have \(name) open when you sign in, turn that on under Shortcuts above."
+        }
+        // Login Items follows its switch under Shortcuts, so there's nothing to allow while that's off.
+        let asks = !ok && (k != .loginItems || Permissions.isWanted(k))
+        var r = [SettingsCard.button(k.title, detail, buttonTitle: asks ? "Allow" : "Open System Settings") { [weak self] in
+            if asks { Permissions.allow(k) { self?.refresh() } } else { Permissions.openSettings(for: k) }
+        }]
+        if k == .screenRecording && !ok {
+            r.append(SettingsCard.button("Turned it on already?", "macOS applies Screen Recording only after \(name) restarts.",
+                                         buttonTitle: "Restart \(name)") { (NSApp.delegate as? AppDelegate)?.restart() })
+        }
+        return r
+    }
+
+    /// What was allowed when the rows were built, so coming back from System Settings shows any change.
+    private var shownPermissions: [Bool] = []
+    private static func permissionState() -> [Bool] { Permissions.Kind.allCases.map(Permissions.isAllowed) + [LoginItem.needsApproval] }
+    func refreshPermissions() { if shownPermissions != Self.permissionState() { refresh() } }
+
+    func scrollToPermissions() {
+        window?.layoutIfNeeded()
+        layoutRows()
+        guard let header = rows.first(where: { ($0 as? SectionHeader)?.title == "Permissions" }) as? SectionHeader else { return }
+        let y = min(header.frame.minY + header.topGap - 12, max(0, doc.frame.height - scroll.contentSize.height))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, y)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+    /// Section and card titles in order (tests).
+    var rowTitles: [String] { rows.compactMap { ($0 as? SectionHeader)?.title ?? ($0 as? SettingsCard)?.title } }
+    var scrollOffset: CGFloat { scroll.contentView.bounds.minY }
 
     static func appName(_ bundleID: String) -> String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {

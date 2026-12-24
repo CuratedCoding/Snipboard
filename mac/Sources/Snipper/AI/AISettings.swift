@@ -32,6 +32,9 @@ enum AISettings {
             r.append(SettingsCard.button("Built-in model", "A small model that runs on this Mac with no server to set up. Nothing leaves this Mac. Best for short texts; slower than a good server.",
                                          buttonTitle: "Set up") { AIWindow.open("Built-in model", BuiltinSetupView(existing: c.profiles.first { $0.isBuiltin })) })
         }
+        r.append(SettingsCard.button("Picture server", c.pictures.map { "Makes new pictures in the AI box. " + [$0.model, AIRules.host($0.endpoint)].filter { !$0.isEmpty }.joined(separator: " on ") }
+                                        ?? "Optional: makes new pictures when you ask the AI box for one, such as \u{201C}add a picture of a lighthouse\u{201D}.",
+                                     buttonTitle: c.pictures == nil ? "Add" : "Edit") { AIWindow.open("Picture server", PictureServerView(existing: c.pictures)) })
         r.append(SettingsCard.dropdown("Saved actions", "Ready-made requests in the clipboard's AI box. The first nine also have \u{2318}1 to \u{2318}9.",
                                        value: c.actions.isEmpty ? "None" : "\(c.actions.count) action\(c.actions.count == 1 ? "" : "s")") { anchor in
             var items = c.actions.map { a in FluentMenuItem(glyph: nil, title: a.name) { AIWindow.open("Edit action", ActionView(action: a, isNew: false)) } }
@@ -282,6 +285,88 @@ private struct ServerSetupView: View {
     }
 }
 
+// MARK: - A server that makes pictures
+
+private struct PictureServerView: View {
+    private final class Model: ObservableObject {
+        @Published var s: PictureServer
+        @Published var address: String
+        @Published var key = ""
+        @Published var made: NSImage?
+        init(_ s: PictureServer) { self.s = s; address = s.endpoint }
+    }
+    @StateObject private var m: Model
+    @StateObject private var job = AIJob()
+    private let isNew: Bool
+
+    init(existing: PictureServer?) {
+        _m = StateObject(wrappedValue: Model(existing ?? PictureServer()))
+        isNew = existing == nil
+    }
+
+    private func finished() throws -> PictureServer {
+        var s = m.s
+        s.endpoint = try AIRules.normalizeEndpoint(m.address)
+        s.model = s.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A saved key is never sent to another server than it was saved for.
+        if AIRules.host(s.endpoint) != AIRules.host(m.s.endpoint) { s.hasKey = false }
+        return s
+    }
+    private var typedKey: String { m.key.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("Address", text: $m.address, prompt: Text("http://localhost:8080/v1"))
+                    TextField("Model", text: $m.s.model, prompt: Text("The server's own, if it has only one"))
+                    SecureField("API key", text: $m.key, prompt: Text(m.s.hasKey ? "Saved in your keychain" : "Only if the service needs one"))
+                    Text("Any server with OpenAI's images/generations address. What you ask for is sent to it. The start of the tile's text goes along only when you ask for a picture of it, as in \u{201C}draw this\u{201D}.").font(.caption).foregroundStyle(.secondary)
+                    if !AIRules.host(m.address).isEmpty, !AIRules.isLocal(m.address), m.address.lowercased().hasPrefix("http://"), !m.key.isEmpty || m.s.hasKey {
+                        Text("This address isn't encrypted (http), so the key can be read on the way. That's fine on your own network, but not over the internet.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    JobStatus(job: job)
+                    if let made = m.made { Image(nsImage: made).resizable().scaledToFit().frame(height: 140) }
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Button("Test") {
+                    job.run("Making a picture of a lighthouse…") {
+                        let s = try finished()
+                        m.made = nil
+                        m.made = try await s.draw("a lighthouse", key: typedKey.isEmpty ? try s.key : typedKey)
+                        return "It works."
+                    }
+                }.disabled(!job.busy.isEmpty)
+                if !isNew {
+                    Button("Remove", role: .destructive) {
+                        if m.s.hasKey { AIKeys.remove(PictureServer.keyID) }
+                        AIStore.shared.update { $0.pictures = nil }
+                        job.cancel(); AIWindow.close()
+                    }
+                }
+                Spacer()
+                Button("Cancel") { job.cancel(); AIWindow.close() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    do {
+                        var s = try finished()
+                        if !typedKey.isEmpty { try AIKeys.write(PictureServer.keyID, typedKey); s.hasKey = true }
+                        else if m.s.hasKey, !s.hasKey { AIKeys.remove(PictureServer.keyID) }
+                        AIStore.shared.update { $0.pictures = s }
+                        job.cancel(); AIWindow.close()
+                    } catch { job.show(error) }
+                }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 560, height: 470)
+        .onDisappear { job.cancel() }
+    }
+}
+
 // MARK: - The built-in model
 
 private struct BuiltinSetupView: View {
@@ -316,9 +401,13 @@ private struct BuiltinSetupView: View {
         try? FileManager.default.createDirectory(at: BuiltinModel.modelsFolder(), withIntermediateDirectories: true)
         panel.directoryURL = BuiltinModel.modelsFolder()
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        panel.message = "Choose where to keep the model (\(BuiltinModel.sizeText(e.size))). This is \(AppInfo.name)'s own folder; another drive works too."
+        panel.message = "Choose where to keep the model (\(BuiltinModel.sizeText(BuiltinModel.missing(e, in: BuiltinModel.modelsFolder()).reduce(0) { $0 + $1.size }))). This is \(AppInfo.name)'s own folder; another drive works too."
         panel.prompt = "Download Here"
         guard panel.runModal() == .OK, let dir = panel.url else { return }
+        fetch(e, to: dir)
+    }
+
+    private func fetch(_ e: BuiltinModel.Entry, to dir: URL) {
         choose(e.id)
         job.run("Downloading \(e.title) from Hugging Face…") {
             let m = try await BuiltinModel.download(e.id, to: dir) { f in Task { @MainActor in if !job.busy.isEmpty { job.fraction = f } } }
@@ -350,10 +439,15 @@ private struct BuiltinSetupView: View {
                             }
                             Spacer()
                             if have {
+                                // Downloaded before SnipBoard 2.3, without the part that sees pictures.
+                                if let eyes = e.eyes, BuiltinModel.eyes(e.id) == nil {
+                                    Button("Add Pictures (\(BuiltinModel.sizeText(eyes.size)))") { fetch(e, to: BuiltinModel.folder(for: e.id)) }
+                                        .help("Lets the model look at pictures in the clipboard and answer questions about them")
+                                }
                                 Button("Delete File") {
                                     do { try BuiltinModel.deleteDownload(e.id); files += 1 } catch { job.show(error) }
                                 }
-                            } else { Button("Download (\(BuiltinModel.sizeText(e.size)))") { download(e) } }
+                            } else { Button("Download (\(BuiltinModel.sizeText(e.size + (e.eyes?.size ?? 0))))") { download(e) } }
                         }
                         .disabled(!job.busy.isEmpty)
                         .contentShape(Rectangle())
@@ -455,6 +549,7 @@ extension AISettings {
         switch which {
         case "server": return NSHostingController(rootView: ServerSetupView(existing: a))
         case "builtin": return NSHostingController(rootView: BuiltinSetupView(existing: b))
+        case "pictures": var s = PictureServer(); s.endpoint = "http://192.168.0.20:8080/v1"; s.model = "flux"; return NSHostingController(rootView: PictureServerView(existing: s))
         case "action": return NSHostingController(rootView: ActionView(action: AIRules.defaultActions[0], isNew: false))
         default: return NSViewController()
         }

@@ -1,18 +1,20 @@
 #if arch(x86_64) || MODEL_AI
 import Foundation
+import ImageIO
 
 /// Hidden checks that run without any window (tests/ai-test.sh):
 ///   --ai-selftest
 ///   --ai-detect <address>
 ///   --ai-ask <address|builtin> <model> <instruction|--test> [--engine e] [--thinking off|on|default] [--first secs]
 ///            [--quiet secs] [--switch json] [--prompt-switch text] [--temperature t] [--backup address model]   < text
+///   --ai-format <address|builtin> <model> <instruction> [the same options]   < text: the writing tools; prints the calls
 ///   --ai-download <model id> [folder]
 /// --ai-folder <dir> keeps settings and models somewhere else; the key comes from SNIPBOARD_AI_KEY.
 enum AICommandLine {
     static func runIfAsked() {
         let a = CommandLine.arguments
         if let dir = argValue("--ai-folder") { AIStore.folderOverride = URL(fileURLWithPath: dir, isDirectory: true) }
-        guard let mode = ["--ai-selftest", "--ai-detect", "--ai-ask", "--ai-download"].first(where: a.contains) else { return }
+        guard let mode = ["--ai-selftest", "--ai-detect", "--ai-ask", "--ai-format", "--ai-download"].first(where: a.contains) else { return }
         if mode == "--ai-selftest" { exit(AISelfTest.run() ? 0 : 1) }
         let rest = Array(a[(a.firstIndex(of: mode)! + 1)...])
         Task { @MainActor in
@@ -60,8 +62,29 @@ enum AICommandLine {
                 chain.append(b)
             }
             let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .newlines)
+            if mode == "--ai-format" {
+                // --pictures <address> <model>: a picture server (in the folder of --ai-folder only).
+                if AIStore.folderOverride != nil, let i = args.firstIndex(of: "--pictures"), args.count > i + 2 {
+                    var s = PictureServer(); s.endpoint = try AIRules.normalizeEndpoint(args[i + 1]); s.model = args[i + 2]
+                    AIStore.shared.update { $0.pictures = s }
+                }
+                let ed = TileEditor(text: text, request: args[2])
+                let wanted = ed.isForTools
+                let t = Date()
+                if wanted {
+                    let r = try await AIRunner.format(chain: chain, instruction: args[2], editor: ed, text: text, temperature: AIRules.balanced, key: key, report: { _ in })
+                    ed.printResult(calls: r.calls, note: r.note, seconds: Date().timeIntervalSince(t))
+                } else {
+                    let r = try await AIRunner.transform(chain: chain, instruction: args[2], text: text, temperature: AIRules.balanced, key: key, report: { _ in })
+                    ed.replaceWords(r.text)
+                    ed.printResult(calls: nil, note: r.note, seconds: Date().timeIntervalSince(t))
+                }
+                return
+            }
+            // --picture <file>: the request is about a picture; the text comes from standard input.
+            let pic = argValue("--picture").flatMap { CGImageSourceCreateWithURL(URL(fileURLWithPath: $0) as CFURL, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
             let r = try await AIRunner.transform(chain: chain, instruction: args[2], text: text,
-                                                 temperature: argValue("--temperature").flatMap(Double.init) ?? AIRules.balanced, key: key, report: report)
+                                                 temperature: argValue("--temperature").flatMap(Double.init) ?? AIRules.balanced, picture: pic, key: key, report: report)
             print(r.text)
             if !r.note.isEmpty { say("note: \(r.note)") }
         }
@@ -111,6 +134,21 @@ enum AISelfTest {
         var e = AIStreamReader(ollama: true)
         _ = e.feed(Data("{\"error\":\"model not found\"}".utf8)); e.finish()
         check("an error in the stream is seen", e.error == "model not found")
+        var t = AIStreamReader(ollama: false)
+        for d in [#"{"index":0,"id":"a","function":{"name":"set_font","arguments":""}}"#, #"{"index":0,"function":{"arguments":"{\"font\":\"Geo"}}"#, #"{"index":0,"function":{"arguments":"rgia\"}"}}"#, #"{"index":1,"function":{"name":"set_size","arguments":"{\"points\":18}"}}"#] {
+            _ = t.feed(Data("data: {\"choices\":[{\"delta\":{\"tool_calls\":[\(d)]}}]}\n\n".utf8))
+        }
+        check("tool calls in pieces are joined", t.calls == [.init(name: "set_font", args: ["font": "Georgia"]), .init(name: "set_size", args: ["points": "18"])])
+        var o = AIStreamReader(ollama: true)
+        _ = o.feed(Data((#"{"message":{"tool_calls":[{"function":{"name":"set_style","arguments":{"style":"bold"}}},{"function":{"name":"set_font","arguments":{"font":"Arial"}}}]}}"# + "\n").utf8))
+        check("Ollama's tool calls are read", o.calls.map(\.name) == ["set_style", "set_font"] && o.calls.first?.args["style"] == "bold")
+        check("a broken tool call is dropped", { var b = AIStreamReader(ollama: false); _ = b.feed(Data("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"x\",\"arguments\":\"{oops\"}}]}}]}\n".utf8)); return b.calls.isEmpty }())
+        p.engine = "builtin"
+        r = AIRules.transformRequest(p, key: "", instruction: "I", text: "T", sampling: .init(), tools: true)
+        check("the writing tools are sent with a formatting request", (r.body["tools"] as? [[String: Any]])?.count == TileTools.all.count)
+        r = AIRules.transformRequest(p, key: "", instruction: "I", text: "", sampling: .init(), picture: Data([1, 2, 3]))
+        check("a picture is sent beside the request", (((r.body["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])?.first?["image_url"] as? [String: String])?["url"] == "data:image/png;base64,AQID")
+        p.engine = "openai"
         check("thinking is cleaned out of answers", AIRules.clean("<think>a</think>\n\nB") == "B" && AIRules.clean("plan</think>B") == "B" && AIRules.clean("B<think>more") == "B"
             && AIRules.clean("<|channel>thought\n<channel|>B") == "B" && AIRules.clean("<<<\nB\n>>>") == "B")
 

@@ -10,9 +10,10 @@ Item {
     required property var cfg            // the Ai object's config (parsed)
     property string sourcePreview: ""     // first words of the chosen tile ("" = none usable)
     property bool sourceMissing: false    // a tile is selected but it has no text
+    property bool sourcePicture: false    // the tile is a picture
     property string profileId: ""
     property bool busy: false
-    property string phase: ""             // connecting, loading (the built-in model), thinking, writing
+    property string phase: ""             // reading (a picture), connecting, loading (the built-in model), thinking, writing
     property string preview: ""
     property string busyModel: ""
     property real startedAt: 0
@@ -54,7 +55,7 @@ Item {
         width: pickButton.x - 8
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
-        text: box.sourcePreview !== "" ? "Selected tile: “" + box.sourcePreview + "”" : "Select a text tile to work on"
+        text: box.sourcePreview !== "" ? "Selected tile: “" + box.sourcePreview + "”" : box.sourcePicture ? "Selected tile: a picture" : "Select a text or picture tile to work on"
         color: box.theme.text
         font.family: box.theme.fontFamily
         font.pointSize: box.theme.pt(12)
@@ -116,7 +117,7 @@ Item {
                 visible: input.text === ""
                 width: input.width
                 elide: Text.ElideRight
-                text: box.noModels ? "Set up a model first" : "What should it do? e.g. “make it shorter”"
+                text: box.noModels ? "Set up a model first" : box.sourcePicture ? "Ask about it, or say what to do with its text" : "What should it do? e.g. “make it shorter”"
                 color: box.theme.secondary
                 font: input.font
             }
@@ -198,7 +199,7 @@ Item {
         y: box.lineY
         height: 20
         verticalAlignment: Text.AlignVCenter
-        text: (box.phase === "thinking" ? "Thinking… " : box.phase === "writing" ? "Writing… " : box.phase === "loading" ? "Loading the model… " : "Connecting… ") + box.clock(box.elapsed)
+        text: (box.phase === "thinking" ? "Thinking… " : box.phase === "writing" ? "Writing… " : box.phase === "loading" ? "Loading the model… " : box.phase === "reading" ? "Reading the picture… " : "Connecting… ") + box.clock(box.elapsed)
         color: box.theme.secondary
         font.family: box.theme.fontFamily
         font.pointSize: box.theme.pt(11.5)
@@ -231,7 +232,7 @@ Item {
         elide: Text.ElideRight
         text: box.noModels ? "No AI model is set up yet."
               : box.status !== "" ? box.status
-              : box.sourceMissing ? "The selected tile has no text. Select a text tile."
+              : box.sourceMissing ? "The selected tile has no text. Select a text or picture tile."
               : "Result goes in a new tile at the top; Enter again retries."
         color: (box.status !== "" && box.statusIsError) || box.sourceMissing ? (box.theme.dark ? "#FF99A4" : "#C42B1C") : box.theme.secondary
         font.family: box.theme.fontFamily

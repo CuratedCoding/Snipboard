@@ -20,7 +20,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     /// The clipboard glyph, drawn as a template so macOS colours it like the other menu bar icons.
     static func icon() -> NSImage {
-        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { r in
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { r in
             Glyph.clipboard.draw(in: r.insetBy(dx: 1, dy: 1), color: .black, weight: 1.15)
             return true
         }
@@ -32,13 +32,20 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     // Built each time it opens, so changed shortcuts and the clipboard on/off setting show at once.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        add(menu, "New snip", .snip, #selector(newSnip))
-        add(menu, "Text extractor", .textExtractor, #selector(textExtractor))
+        menu.autoenablesItems = false
+        let canCapture = Permissions.hasScreenRecording
+        for item in [add(menu, "New snip", .snip, #selector(newSnip)), add(menu, "Text extractor", .textExtractor, #selector(textExtractor))] {
+            item.isEnabled = canCapture
+            item.toolTip = canCapture ? nil : Permissions.needs(.screenRecording)
+        }
         let clip = add(menu, "Clipboard history", .clipboard, #selector(clipboard))
         clip.isEnabled = ClipboardFeature.shared.isOn
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open \(AppInfo.name)", action: #selector(openMain), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings", action: #selector(settings), keyEquivalent: "").target = self
+        if !Permissions.missing.isEmpty {
+            menu.addItem(withTitle: "Permissions…", action: #selector(permissions), keyEquivalent: "").target = self
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(quit), keyEquivalent: "").target = self
     }
@@ -64,5 +71,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     @objc private func clipboard() { ClipboardPanelController.shared.toggle() }
     @objc private func openMain() { (NSApp.delegate as? AppDelegate)?.showMain() }
     @objc private func settings() { (NSApp.delegate as? AppDelegate)?.openSettings() }
-    @objc private func quit() { (NSApp.delegate as? AppDelegate)?.quitNow() }
+    @objc private func permissions() { (NSApp.delegate as? AppDelegate)?.openPermissions() }
+    // After the menu has closed, so the question isn't asked while it's still up.
+    @objc private func quit() { DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.askToQuit() } }
 }

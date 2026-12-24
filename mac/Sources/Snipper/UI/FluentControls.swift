@@ -16,8 +16,14 @@ class FluentView: NSView {
         addTrackingArea(a)
         area = a
     }
-    override func mouseEntered(with event: NSEvent) { if isEnabled { hovered = true } }
-    override func mouseExited(with event: NSEvent) { hovered = false; pressed = false }
+    override func mouseEntered(with event: NSEvent) {
+        if isEnabled { hovered = true }
+        else if let t = tooltipText { ToolTipController.shared.schedule(t, for: self) }   // why it's greyed out
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false; pressed = false
+        ToolTipController.shared.cancel(for: self)
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func hoverChanged() {

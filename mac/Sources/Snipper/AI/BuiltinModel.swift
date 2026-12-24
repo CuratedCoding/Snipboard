@@ -14,7 +14,12 @@ enum BuiltinModel {
         let url: URL
         let size: Int64
         let sha256: String
+        /// A second file that lets the model see pictures, for models that can.
+        var eyes: Part?
+        /// Whether it's good enough with the writing tools (tests/format-test.py, 2026-12-18: 1.7B about 9 in 10, 0.8B 6 in 10).
+        var formats = true
     }
+    struct Part { let file: String, url: URL, size: Int64, sha256: String }
 
     static let catalog: [Entry] = [
         Entry(id: "qwen3-1.7b", title: "Qwen3 1.7B",
@@ -23,10 +28,14 @@ enum BuiltinModel {
               url: URL(string: "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf")!,
               size: 1_282_439_264, sha256: "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5"),
         Entry(id: "qwen3.5-0.8b", title: "Qwen3.5 0.8B",
-              detail: "Lighter and a little faster, but makes more mistakes. Needs about 1.5 GB of free memory while in use.",
+              detail: "Lighter and a little faster, but makes more mistakes when it writes, and only does plainly worded changes to fonts and styles. It can look at pictures and answer questions about them. Needs about 1.5 GB of free memory while in use.",
               file: "Qwen3.5-0.8B-Q4_0.gguf",
               url: URL(string: "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf")!,
-              size: 563_036_064, sha256: "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"),
+              size: 563_036_064, sha256: "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
+              eyes: Part(file: "mmproj-Qwen3.5-0.8B-Q8_0.gguf",
+                         url: URL(string: "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-Qwen3.5-0.8B-Q8_0.gguf")!,
+                         size: 115_923_616, sha256: "6c956be1be0cedf25f0c0452c0ec3d084608a5207ffca064f28ced88ace4d84d"),
+              formats: false),
     ]
     static func entry(_ id: String) -> Entry? { catalog.first { $0.id == id } }
 
@@ -50,6 +59,19 @@ enum BuiltinModel {
     static func isDownloaded(_ model: String) -> Bool {
         guard let f = file(model), let size = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? Int64 else { return false }
         return entry(model).map { $0.size == size } ?? true
+    }
+    /// The file that lets `model` see pictures, when it's been downloaded.
+    static func eyes(_ model: String) -> URL? {
+        guard isDownloaded(model), let e = entry(model)?.eyes else { return nil }
+        let f = folder(for: model).appendingPathComponent(e.file)
+        return (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? Int64 == e.size ? f : nil
+    }
+    /// What's still to download for a catalog model.
+    static func missing(_ e: Entry, in dir: URL? = nil) -> [Part] {
+        let dir = dir ?? folder(for: e.id)
+        return ([Part(file: e.file, url: e.url, size: e.size, sha256: e.sha256)] + [e.eyes].compactMap { $0 }).filter {
+            (try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent($0.file).path))?[.size] as? Int64 != $0.size
+        }
     }
     static func title(_ model: String) -> String {
         entry(model)?.title ?? URL(fileURLWithPath: model).deletingPathExtension().lastPathComponent
@@ -80,9 +102,24 @@ enum BuiltinModel {
         do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
         catch { throw AIFailure("Couldn't make the folder \(dir.path): \(error.localizedDescription)") }
         guard fm.isWritableFile(atPath: dir.path) else { throw AIFailure("\(AppInfo.name) isn't allowed to write in \(dir.path). Pick a folder of your own.") }
-        if let free = (try? fm.attributesOfFileSystem(forPath: dir.path))?[.systemFreeSize] as? Int64, free < e.size + 200_000_000 {
-            throw AIFailure("There isn't enough free space: the model needs \(sizeText(e.size)), and \(sizeText(free)) is free in \(dir.path).")
+        let parts = missing(e, in: dir), total = parts.reduce(0) { $0 + $1.size }
+        guard !parts.isEmpty else { return "It's already downloaded." }
+        if let free = (try? fm.attributesOfFileSystem(forPath: dir.path))?[.systemFreeSize] as? Int64, free < total + 200_000_000 {
+            throw AIFailure("There isn't enough free space: the model needs \(sizeText(total)), and \(sizeText(free)) is free in \(dir.path).")
         }
+        var before: Int64 = 0
+        for p in parts {
+            let done = before
+            try await fetch(p, to: dir) { f in progress((Double(done) + f * Double(p.size)) / Double(total)) }
+            before += p.size
+        }
+        let own = dir.standardizedFileURL == modelsFolder().standardizedFileURL
+        await MainActor.run { AIStore.shared.update { $0.modelFolders[model] = own ? nil : dir.path } }
+        return "Downloaded and checked (\(sizeText(total)))."
+    }
+
+    private static func fetch(_ e: Part, to dir: URL, progress: @escaping (Double) -> Void) async throws {
+        let fm = FileManager.default
         let dest = dir.appendingPathComponent(e.file), part = dir.appendingPathComponent(e.file + ".part")
         try? fm.removeItem(at: part)
         defer { try? fm.removeItem(at: part) }
@@ -99,14 +136,12 @@ enum BuiltinModel {
         try Task.checkCancellation()
         try? fm.removeItem(at: dest)
         do { try fm.moveItem(at: part, to: dest) } catch { throw AIFailure("The model couldn't be saved: \(error.localizedDescription)") }
-        let own = dir.standardizedFileURL == modelsFolder().standardizedFileURL
-        await MainActor.run { AIStore.shared.update { $0.modelFolders[model] = own ? nil : dir.path } }
-        return "Downloaded and checked (\(sizeText(e.size)))."
     }
 
     static func deleteDownload(_ model: String) throws {
         guard entry(model) != nil, let f = file(model) else { return }
         BuiltinServer.shared.stop(ifUsing: f)
+        if let eyes = eyes(model) { try? FileManager.default.removeItem(at: eyes) }
         do { try FileManager.default.removeItem(at: f) } catch { throw AIFailure("The model couldn't be deleted: \(error.localizedDescription)") }
     }
 
@@ -116,7 +151,11 @@ enum BuiltinModel {
     /// repeats itself. A token is rarely less than 3 characters of English.
     static func outputCap(_ chars: Int) -> Int { min(max(2 * (chars / 3 + 1) + 128, 512), 2048) }
     /// The context to start the helper with: the smallest that fits the text (memory grows with it).
-    static func context(for chars: Int) -> Int { chars / 3 + 1 + 400 + outputCap(chars) <= 2048 ? 2048 : 4096 }
+    /// `extra`: tokens of a list of tools.
+    static func context(for chars: Int, extra: Int = 0) -> Int {
+        let need = chars / 3 + 1 + 400 + extra + outputCap(chars)
+        return need <= 2048 ? 2048 : extra == 0 || need <= 4096 ? 4096 : 8192
+    }
 
     /// Small models sometimes end lines with two spaces (a Markdown line break): no use in a clipboard tile.
     static func trimLineEnds(_ s: String) -> String {
@@ -149,7 +188,7 @@ final class BuiltinServer {
         let process: Process
         /// Held open while the helper should run. Closing it, or SnipBoard ending in any way, stops the helper.
         let lifeline: Pipe
-        let port: Int, key: String, model: URL, context: Int, log: URL
+        let port: Int, key: String, model: URL, eyes: URL?, context: Int, log: URL
         var lastUsed = Date()
     }
     private var running: Running?
@@ -165,10 +204,11 @@ final class BuiltinServer {
 
     /// Makes sure the helper is running `model` with room for `context` tokens. Starting takes a moment: the caller
     /// waits for /health.
-    func ensure(_ model: URL, context: Int) throws -> (port: Int, key: String) {
+    /// `eyes`: the file that lets it see pictures, when the request has one.
+    func ensure(_ model: URL, context: Int, eyes: URL? = nil) throws -> (port: Int, key: String) {
         lock.lock(); defer { lock.unlock() }
         if var r = running {
-            if r.process.isRunning, r.model == model, r.context >= context {
+            if r.process.isRunning, r.model == model, r.context >= context, eyes == nil || r.eyes == eyes {
                 r.lastUsed = Date(); running = r
                 return (r.port, r.key)
             }
@@ -193,7 +233,7 @@ final class BuiltinServer {
             exit $s
             """, engine.path, "-m", model.path, "--host", "127.0.0.1", "--port", "\(port)",
             // Flash attention made answers slower on a processor.
-            "-c", "\(context)", "-np", "1", "--jinja", "-fa", "off"]
+            "-c", "\(context)", "-np", "1", "--jinja", "-fa", "off"] + (eyes.map { ["--mmproj", $0.path] } ?? [])
         // The key goes in the environment: a program's arguments can be seen by others on the Mac.
         p.environment = ["PATH": "/usr/bin:/bin", "LLAMA_API_KEY": key, "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory()]
         p.standardInput = lifeline
@@ -201,7 +241,7 @@ final class BuiltinServer {
         p.standardError = out
         do { try p.run() } catch { throw AIFailure("The built-in engine couldn't be started: \(error.localizedDescription)") }
         try? out.close()
-        running = Running(process: p, lifeline: lifeline, port: port, key: key, model: model, context: context, log: log)
+        running = Running(process: p, lifeline: lifeline, port: port, key: key, model: model, eyes: eyes, context: context, log: log)
         if watchdog == nil {
             let t = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
             t.schedule(deadline: .now() + 20, repeating: 20, leeway: .seconds(5))

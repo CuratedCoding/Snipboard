@@ -88,8 +88,11 @@ final class MainToolbar: FluentView {
         snipModeButton.tooltipText = record ? "Recording area" : "Snipping area"
         delayButton.glyph = delayGlyph(record ? 0 : s.snipDelay)
         delayButton.isEnabled = !record
-        newButton.tooltipText = record ? "New recording (Ctrl + N)" : "New screenshot (Ctrl + N)"
-        textExtractorButton.tooltipText = "Text extractor (\(s.shortcut(for: .textExtractor).display))"
+        let canCapture = Permissions.hasScreenRecording
+        newButton.isEnabled = canCapture
+        textExtractorButton.isEnabled = canCapture
+        newButton.tooltipText = !canCapture ? Permissions.needs(.screenRecording) : record ? "New recording (Ctrl + N)" : "New screenshot (Ctrl + N)"
+        textExtractorButton.tooltipText = canCapture ? "Text extractor (\(s.shortcut(for: .textExtractor).display))" : Permissions.needs(.screenRecording)
         clipboardButton.tooltipText = "Clipboard history (\(s.shortcut(for: .clipboard).display))"
         if case .clipboard = root?.page { clipboardButton.isToggled = true } else { clipboardButton.isToggled = false }
         if let ed = editor {
@@ -218,6 +221,13 @@ final class MainToolbar: FluentView {
             items.append(FluentMenuItem(glyph: .print, title: "Print", shortcut: "Ctrl+P") { [weak self] in self?.editor?.printImage() })
         }
         items.append(FluentMenuItem(glyph: .settings, title: "Settings") { [weak self] in self?.root?.controller?.showSettings() })
+        // Only while something SnipBoard uses isn't allowed.
+        if !Permissions.missing.isEmpty {
+            items.append(FluentMenuItem(glyph: nil, title: "Permissions…") { [weak self] in
+                self?.root?.controller?.showSettings()
+                self?.root?.settings.scrollToPermissions()
+            })
+        }
         FluentMenu.show(items, below: moreButton, alignLeft: false, offsetX: 6)
     }
 

@@ -141,12 +141,31 @@ struct ClipSnapshot {
             return Description(kind: .image, preview: label, searchText: "image picture " + label, hasPlainText: false,
                                hasRichText: false, pixelSize: size, fileNames: [], thumbnailPNG: thumb)
         }
+        // A picture inside rich text (RTFD): shown small on the tile.
+        var inside: ((Int, Int)?, Data?) = (nil, nil)
+        if let d = data(.rtfd), d.count < 30_000_000, let a = NSAttributedString(rtfd: d, documentAttributes: nil), let pic = ClipSnapshot.firstPicture(in: a) {
+            inside = ClipSnapshot.thumbnail(of: pic, maxPixels: 240)
+        }
         let t = text ?? urlString ?? ""
         let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
         let looksLikeURL = urlString != nil || (!trimmed.contains(where: { $0.isWhitespace }) && (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")))
         return Description(kind: looksLikeURL ? .url : (rich ? .richText : .text), preview: cap(t, 600),
                            searchText: cap(t + (urlString.map { " " + $0 } ?? ""), 4000),
-                           hasPlainText: !t.isEmpty, hasRichText: rich, pixelSize: nil, fileNames: [], thumbnailPNG: nil)
+                           hasPlainText: !t.isEmpty, hasRichText: rich, pixelSize: inside.1 == nil ? nil : inside.0, fileNames: [], thumbnailPNG: inside.1)
+    }
+
+    private static func firstPicture(in a: NSAttributedString) -> Data? {
+        var found: Data?
+        a.enumerateAttribute(.attachment, in: NSRange(location: 0, length: a.length)) { v, _, stop in
+            if let d = (v as? NSTextAttachment)?.fileWrapper?.regularFileContents, CGImageSourceCreateWithData(d as CFData, nil).map({ CGImageSourceGetCount($0) > 0 }) == true { found = d; stop.pointee = true }
+        }
+        return found
+    }
+
+    /// The tile's own formatting, when it was copied as rich text.
+    var rich: NSAttributedString? {
+        if let d = data(.rtfd), let a = NSAttributedString(rtfd: d, documentAttributes: nil) { return a }
+        return data(.rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) }
     }
 
     /// Pixel size and a small PNG preview of an image, made with ImageIO (no full decode).

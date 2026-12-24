@@ -17,6 +17,8 @@ Window {
     required property var ctl          // the Snipping controller
     required property var theme
     property bool showBar: false
+    property real barFade: 1           // the toolbar's way in
+    property real barSlide: 0
     title: "SnipBoard Snip " + scr.index
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.BypassWindowManagerHint
     x: scr.x
@@ -56,11 +58,14 @@ Window {
         ink = []
         show()
         raise()
+        takeKeyboard()
+        if (showBar) barIn.restart()
+    }
+    function takeKeyboard() {
         requestActivate()
         root.forceActiveFocus()
         grabTimer.tries = 0
-        grabTimer.start()
-        if (showBar) barIn.restart()
+        grabTimer.restart()
     }
 
     // The keyboard is taken so Esc works; while the shortcut's keys are still held this can fail, so it retries.
@@ -477,7 +482,8 @@ Window {
             RotationAnimation on rotation { running: spinner.visible; from: 0; to: 360; duration: 1000; loops: Animation.Infinite }
         }
 
-        // PowerToys' error bar under the toolbar ("No text was found in this selection."), with a close button.
+        // PowerToys' error bar under the toolbar ("No text was found in this selection."), with a close button. It
+        // follows a moved toolbar, and goes above one at the bottom.
         Rectangle {
             id: errorBanner
             objectName: "extractorError"
@@ -485,8 +491,12 @@ Window {
             width: errorLabel.implicitWidth + 96
             height: 48
             radius: 8
-            x: Math.round(ov.width / 2 - width / 2)
-            y: 8 + 48 + 8
+            readonly property var moved: {
+                const m = ov.ctl.barMoves[ov.scr.index]
+                return m && m.screen === ov.scr.index ? m : null
+            }
+            x: Math.round(moved ? Math.max(0, Math.min(moved.x + 170 - width / 2, ov.width - width)) : ov.width / 2 - width / 2)
+            y: !moved ? 8 + 48 + 8 : moved.y + 56 + height <= ov.height ? moved.y + 56 : moved.y - 56
             color: "#FDE7E9"
             border.color: Qt.rgba(0, 0, 0, 0.08)
             border.width: 1
@@ -527,41 +537,67 @@ Window {
             }
         }
 
-        ExtractorBar {
-            id: extractorBar
-            objectName: "extractorBar"
-            theme: ov.theme
-            ctl: ov.ctl
-            // On every screen (PowerToys), out of the way while an area is dragged.
-            visible: ov.extractor && ov.dragStart === null
-            x: Math.round(ov.width / 2 - width / 2)
-            y: 8
-            onLanguageMenu: function (anchor) {
-                const p = anchor.mapToItem(root, 0, anchor.height)
-                const cur = ov.ctl.cfg.ocrLanguage
-                menu.show(ov.extractorLanguages().map(l => ({ title: l.title, selected: cur === l.code, action: () => ov.setLanguage(l.code) })), p.x, p.y, true)
-            }
-        }
+        // The toolbars. Each belongs to a screen (Text Extractor has one on every screen, as PowerToys; a snip has one)
+        // and can be moved to another, so every overlay can draw every screen's toolbar and shows those that are here.
+        Repeater {
+            model: ov.ctl.screens
+            delegate: Item {
+                id: slot
+                required property var modelData
+                readonly property int home: modelData.index
+                readonly property var moved: ov.ctl.barMoves[home] || null
+                readonly property bool here: (moved ? moved.screen : home) === ov.scr.index
+                readonly property Item current: ov.extractor ? extractorBar : bar
+                // Out of the way while an area is dragged in Text Extractor.
+                readonly property bool wanted: ov.extractor ? ov.dragStart === null : home === ov.ctl.barScreen && !ov.done
+                // Moved to another screen, it's only let go of (and hidden) here once the mouse button is up.
+                visible: wanted && (here || current.gripping)
+                opacity: !here ? 0 : ov.extractor ? 1 : ov.barFade
+                width: current.width
+                height: current.height
+                x: moved && here ? Math.max(0, Math.min(moved.x, ov.width - width)) : Math.round(ov.width / 2 - width / 2)
+                y: (moved && here ? moved.y : 8) + (ov.extractor ? 0 : ov.barSlide)
 
-        CaptureBar {
-            id: bar
-            theme: ov.theme
-            ctl: ov.ctl
-            visible: ov.showBar && !ov.done && !ov.extractor
-            x: Math.round(ov.width / 2 - width / 2)
-            y: 8
-            onAreaMenu: function (anchor) {
-                const p = anchor.mapToItem(root, 0, anchor.height)
-                menu.show(["rectangle", "window", "fullscreen", "freeform"].map(m => ({
-                    glyph: ov.ctl.modeGlyph(m), title: ov.ctl.modeTitle(m), selected: ov.ctl.mode === m,
-                    action: () => ov.ctl.setMode(m)
-                })), p.x - 4, p.y, true)
+                function moveTo(from, at, grab) {
+                    const p = from.mapToItem(root, at.x, at.y)
+                    ov.ctl.moveBar(home, ov, p.x, p.y, grab, from.width, from.height)
+                }
+
+                ExtractorBar {
+                    id: extractorBar
+                    objectName: "extractorBar"
+                    theme: ov.theme
+                    ctl: ov.ctl
+                    visible: ov.extractor
+                    onGripMoved: function (at, grab) { slot.moveTo(extractorBar, at, grab) }
+                    onGripDropped: ov.ctl.barDropped(slot.home)
+                    onLanguageMenu: function (anchor) {
+                        const p = anchor.mapToItem(root, 0, anchor.height)
+                        const cur = ov.ctl.cfg.ocrLanguage
+                        menu.show(ov.extractorLanguages().map(l => ({ title: l.title, selected: cur === l.code, action: () => ov.setLanguage(l.code) })), p.x, p.y, true)
+                    }
+                }
+                CaptureBar {
+                    id: bar
+                    theme: ov.theme
+                    ctl: ov.ctl
+                    visible: !ov.extractor
+                    onGripMoved: function (at, grab) { slot.moveTo(bar, at, grab) }
+                    onGripDropped: ov.ctl.barDropped(slot.home)
+                    onAreaMenu: function (anchor) {
+                        const p = anchor.mapToItem(root, 0, anchor.height)
+                        menu.show(["rectangle", "window", "fullscreen", "freeform"].map(m => ({
+                            glyph: ov.ctl.modeGlyph(m), title: ov.ctl.modeTitle(m), selected: ov.ctl.mode === m,
+                            action: () => ov.ctl.setMode(m)
+                        })), p.x - 4, p.y, true)
+                    }
+                }
             }
         }
         ParallelAnimation {
             id: barIn
-            NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 250; easing.type: Easing.OutExpo }
-            NumberAnimation { target: bar; property: "y"; from: -16; to: 8; duration: 250; easing.type: Easing.OutExpo }
+            NumberAnimation { target: ov; property: "barFade"; from: 0; to: 1; duration: 250; easing.type: Easing.OutExpo }
+            NumberAnimation { target: ov; property: "barSlide"; from: -24; to: 0; duration: 250; easing.type: Easing.OutExpo }
         }
 
         FluentMenu {

@@ -31,6 +31,14 @@ Window {
         onSnipRequested: snipping.start("hotkey", 0)
         onMainRequested: snipping.openMain()
         onExtractorRequested: snipping.startExtractor("hotkey")
+        onQuitAsked: quitDialog.ask()
+    }
+    // The tray menu's Quit asks first.
+    QuitDialog {
+        id: quitDialog
+        snipper: snipper
+        fontFamily: appTheme.fontFamily
+        onConfirmed: engine.quit()
     }
 
     // AI: model profiles, saved actions and requests (Settings > AI and the panel's AI box).
@@ -50,7 +58,7 @@ Window {
     // Colours and type, from the Mac app (ClipTheme): the floating panel follows the app theme.
     ClipTheme {
         id: appTheme
-        dark: engine.state === "clipboard-dark" || (!win.shot && (engine.theme === "dark"
+        dark: engine.state === "clipboard-dark" || engine.state === "clipboard-look-dark" || (!win.shot && (engine.theme === "dark"
               || (engine.theme !== "light" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)))
         opaque: win.shot
     }
@@ -171,7 +179,9 @@ Window {
 
     readonly property var snipStates: ["snipper", "editor", "capture", "extractor", "toast", "settings"]
     Component.onCompleted: {
-        if (shot && snipStates.some(p => engine.state.startsWith(p))) {
+        if (shot && engine.state === "quit") {
+            quitDialog.takeScreenshot(engine.screenshot)
+        } else if (shot && snipStates.some(p => engine.state.startsWith(p))) {
             snipping.takeScreenshot(engine.state)
         } else if (shot) {
             panel.prepareForShow()

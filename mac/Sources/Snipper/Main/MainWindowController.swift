@@ -18,7 +18,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     static var allWindows: [NSWindow] { ([shared] + extraWindows).compactMap { $0?.window } }
 
     let root = MainRootView()
-    private(set) var page: MainPage = .landing
+    private(set) var page: MainPage = .landing {
+        didSet {
+            // The version shows in the title bar while Settings is open.
+            if case .settings = page { window?.title = "\(AppInfo.name) \(AppInfo.version)" } else { window?.title = AppInfo.name }
+            root.titleBar.needsDisplay = true
+        }
+    }
 
     static func make() -> MainWindowController {
         let win = NSWindow(contentRect: NSRect(origin: .zero, size: Fluent.windowSize),
@@ -252,8 +258,15 @@ final class MainRootView: FluentView {
         toolbar.root = self
         editor.toolbar = toolbar
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsChanged, object: nil)
+        // Back from System Settings: what's allowed may have changed.
+        NotificationCenter.default.addObserver(self, selector: #selector(appActivated), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func appActivated() {
+        toolbar.refresh()
+        if case .settings = page { settings.refreshPermissions() }
+    }
 
     @objc private func settingsChanged() {
         toolbar.refresh()
@@ -369,7 +382,7 @@ final class TitleBarView: FluentView {
 
     override func draw(_ dirtyRect: NSRect) {
         AppIconArt.draw(in: NSRect(x: 12, y: 8, width: 16, height: 16))
-        drawText(AppInfo.name, in: NSRect(x: 38, y: 0, width: 300, height: Fluent.titleBarHeight), font: Fluent.title, color: Fluent.textPrimary)
+        drawText(window?.title ?? AppInfo.name, in: NSRect(x: 38, y: 0, width: 300, height: Fluent.titleBarHeight), font: Fluent.title, color: Fluent.textPrimary)
     }
 }
 

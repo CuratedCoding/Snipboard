@@ -3,6 +3,7 @@
 #include "snipboard/src/qt_clipboard.cxx.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -26,12 +27,6 @@ struct Request {
     bool done = false;   // finished, timed out or cancelled: nothing more goes to Rust
 };
 
-QNetworkAccessManager *manager() {
-    static QNetworkAccessManager *m = nullptr;
-    if (!m) m = new QNetworkAccessManager();
-    return m;
-}
-
 QHash<std::uint32_t, Request *> &requests() {
     static QHash<std::uint32_t, Request *> r;
     return r;
@@ -46,6 +41,19 @@ void drop_request(std::uint32_t id) {
     }
     if (r->reply) r->reply->deleteLater();
     delete r;
+}
+
+QNetworkAccessManager *manager() {
+    static QNetworkAccessManager *m = nullptr;
+    if (m) return m;
+    m = new QNetworkAccessManager();
+    // Its thread has to end before the program does: otherwise that thread can crash while Qt is being taken down.
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, m, [] {
+        for (Request *r : std::as_const(requests())) r->done = true;
+        delete m;
+        m = nullptr;
+    });
+    return m;
 }
 
 int http_status(QNetworkReply *reply) {
@@ -64,7 +72,6 @@ void send_data(std::uint32_t id, QNetworkReply *reply) {
 void ai_http_start(std::uint32_t id, rust::Str method, rust::Str url, rust::Slice<const rust::String> headers,
                    rust::Slice<const std::uint8_t> body, std::uint32_t first_ms, std::uint32_t silence_ms) {
     QNetworkRequest req(QUrl(QString::fromUtf8(url.data(), url.size())));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     req.setTransferTimeout(0);
     for (const rust::String &h : headers) {
@@ -74,7 +81,20 @@ void ai_http_start(std::uint32_t id, rust::Str method, rust::Str url, rust::Slic
     }
     const QByteArray payload(reinterpret_cast<const char *>(body.data()), body.size());
     const QString m = QString::fromUtf8(method.data(), method.size());
+    // A reply that sends us to another computer isn't followed when there's text or an API key to send along.
+    const bool secret = m == QLatin1String("POST") || req.hasRawHeader("Authorization");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     secret ? QNetworkRequest::UserVerifiedRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *reply = m == QLatin1String("POST") ? manager()->post(req, payload) : manager()->get(req);
+
+    if (secret) {
+        QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &to) {
+            const QUrl from = reply->url();
+            const bool same = to.host() == from.host() && (to.scheme() == from.scheme() || to.scheme() == QLatin1String("https"));
+            if (same) emit reply->redirectAllowed();
+            else reply->abort();
+        });
+    }
 
     auto *r = new Request;
     r->reply = reply;

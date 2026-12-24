@@ -3,9 +3,11 @@ import AppKit
 /// `--screenshot <file.png>`: opens the main window (or a chosen state), lets it draw ~120 frames,
 /// writes the window's picture as a PNG at 1x scale and exits. Needs no Screen Recording permission.
 final class ScreenshotRunner: NSObject, NSApplicationDelegate {
+    private var quitQuestion: AnyObject?
     let output: String
     let state: String
     private var window: NSWindow?
+    private weak var clipboard: ClipboardView?
     private var frames = 0
 
     init(output: String, state: String) {
@@ -24,6 +26,19 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 let bar = OverlayToolbarView(coordinator: c)
                 bar.frame = NSRect(x: 74, y: 7, width: bar.preferredSize.width, height: bar.preferredSize.height)
                 v.addSubview(bar)
+            }
+        case let s where s.hasPrefix("quit"):
+            let q = QuitQuestion.make()
+            quitQuestion = q
+            q.panel.appearance = NSAppearance(named: s.contains("dark") ? .darkAqua : .aqua)
+            win = q.panel
+        case "menubar-icon":
+            win = demoWindow(size: NSSize(width: 160, height: 160)) { v in
+                let i = NSImageView(frame: NSRect(x: 16, y: 16, width: 128, height: 128))
+                i.image = MenuBarItem.icon()
+                i.imageScaling = .scaleProportionallyUpOrDown
+                i.contentTintColor = .white
+                v.addSubview(i)
             }
         case "toast":
             let img = sampleImage()
@@ -72,8 +87,10 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
             ClipboardFeature.shared.accessibilityNoticeDismissed = true
             ClipboardFeature.shared.pasteboardNoticeDismissed = true
             if s.contains("show") { ShowcaseArt.fillClipboard(ClipStore.shared) } else { ClipSelfTest.populateSamples(ClipStore.shared, image: sampleImage()) }
+            if s.contains("formatted") { ClipSelfTest.populateFormatted(ClipStore.shared, image: sampleImage()) }
             win = demoWindow(size: NSSize(width: 400, height: 720)) { v in
                 let view = ClipboardView(presentation: .floating, theme: .floating())
+                clipboard = view
                 let f = NSRect(x: 20, y: 20, width: 360, height: 680)
                 let bg = NSView(frame: f)
                 bg.wantsLayer = true
@@ -146,6 +163,10 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
                 win.setContentSize(NSSize(width: 620, height: 700))
                 c.toggleClipboard()
                 win.setContentSize(NSSize(width: 620, height: 700))
+            case "permissions":
+                c.showSettings()
+                win.setContentSize(NSSize(width: 560, height: 790))
+                c.root.settings.scrollToPermissions()
             case "editor":
                 win.setContentSize(NSSize(width: 1000, height: 640))
                 c.root.editor.load(image: sampleImage(), pointScale: 2)
@@ -204,7 +225,8 @@ final class ScreenshotRunner: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.frames += 1
             win.contentView?.needsDisplay = true
-            if self.frames >= 120 { t.invalidate(); self.save() }
+            // A live AI request is waited for, up to 20 seconds.
+            if self.frames >= 120, self.frames >= 1200 || self.clipboard?.isWriting != true { t.invalidate(); self.save() }
         }
     }
 

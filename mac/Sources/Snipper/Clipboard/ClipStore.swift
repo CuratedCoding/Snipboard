@@ -20,6 +20,7 @@ final class ClipStore {
     let root: URL
     private(set) var items: [ClipItem] = []
     private let thumbCache = NSCache<NSUUID, NSImage>()
+    private let styledCache = NSCache<NSUUID, NSAttributedString>()
     /// Entries' bytes kept in memory after the panel opens, so a click pastes without reading the disk.
     private let snapshotCache: NSCache<NSUUID, SnapshotBox> = {
         let c = NSCache<NSUUID, SnapshotBox>()
@@ -195,6 +196,7 @@ final class ClipStore {
 
     private func removeFiles(_ id: UUID) {
         thumbCache.removeObject(forKey: id as NSUUID)
+        styledCache.removeObject(forKey: id as NSUUID)
         snapshotCache.removeObject(forKey: id as NSUUID)
         try? FileManager.default.removeItem(at: folder(id))
     }
@@ -230,6 +232,26 @@ final class ClipStore {
     }
 
     func plainText(of item: ClipItem) -> String? { snapshot(of: item).plainText }
+
+    /// The start of a tile SnipBoard formatted itself (the AI's writing tools), in its own look. Copies from other apps
+    /// stay plain on the tile: their colours are made for their own background.
+    func styledText(of item: ClipItem) -> NSAttributedString? {
+        guard item.kind == .richText, item.sourceApp == Bundle.main.bundleIdentifier else { return nil }
+        if let c = styledCache.object(forKey: item.id as NSUUID) { return c }
+        guard let d = snapshot(of: item).data(.rtf), let a = NSAttributedString(rtf: d, documentAttributes: nil) else { return nil }
+        let t = NSMutableAttributedString(attributedString: a.length > 1200 ? a.attributedSubstring(from: NSRange(location: 0, length: 1200)) : a)
+        func swap(_ pattern: String, _ new: String) {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { return }
+            for m in re.matches(in: t.string, range: NSRange(location: 0, length: t.length)).reversed() {
+                t.replaceCharacters(in: m.range, with: re.replacementString(for: m, in: t.string, offset: 0, template: new))
+            }
+        }
+        swap(#"(?m)^\t(\S+)\t"#, "$1 ")
+        swap(#"\t"#, "    ")
+        swap(#"^\s+|\s+$|\x{FFFC}"#, "")
+        styledCache.setObject(t, forKey: item.id as NSUUID)
+        return t
+    }
 
     func thumbnail(of item: ClipItem) -> NSImage? {
         if let c = thumbCache.object(forKey: item.id as NSUUID) { return c }

@@ -1,5 +1,6 @@
 // The Text Extractor toolbar, as PowerToys draws it (OverlayPage.xaml): at the top centre of every screen, the
-// language, Single line, Table, Settings and Cancel, with PowerToys' tooltips. 324 × 48, corner radius 8.
+// language, Single line, Table, Settings and Cancel, with PowerToys' tooltips. SnipBoard adds the
+// grip at its left end, which moves it. 340 × 48, corner radius 8.
 import QtQuick
 
 Item {
@@ -7,9 +8,13 @@ Item {
     required property var theme
     required property var ctl
     readonly property var cfg: ctl.cfg
-    width: 324
+    width: 340
     height: 48
     signal languageMenu(Item anchor)
+    // The grip was dragged: the pointer and where the toolbar was taken hold of, both in the toolbar's coordinates.
+    signal gripMoved(point at, point grab)
+    signal gripDropped()
+    readonly property bool gripping: grip.dragging
 
     Repeater {
         model: 4
@@ -30,12 +35,15 @@ Item {
         border.color: Qt.rgba(0, 0, 0, 0.1)
         border.width: 1
     }
+    // The toolbar itself never starts a selection; a right-click still goes through (cancel, or the menu).
+    MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.ArrowCursor; acceptedButtons: Qt.LeftButton }
+    BarGrip { id: grip; theme: bar.theme; bar: bar }
     FluentButton {
         id: languageButton
         objectName: "extractorLanguage"
         theme: bar.theme
         style: "standard"
-        x: 8
+        x: 24
         y: 8
         width: 140
         title: bar.cfg.ocrLanguageTitle
@@ -45,7 +53,7 @@ Item {
     }
     FluentButton {
         theme: bar.theme
-        x: 152
+        x: 168
         y: 8
         width: 36
         glyph: "singleLine"
@@ -55,7 +63,7 @@ Item {
     }
     FluentButton {
         theme: bar.theme
-        x: 192
+        x: 208
         y: 8
         width: 36
         glyph: "table"
@@ -66,7 +74,7 @@ Item {
     FluentButton {
         theme: bar.theme
         style: "standard"
-        x: 232
+        x: 248
         y: 8
         width: 40
         glyph: "settings"
@@ -76,7 +84,7 @@ Item {
     FluentButton {
         theme: bar.theme
         style: "standard"
-        x: 276
+        x: 292
         y: 8
         width: 40
         glyph: "cancel"

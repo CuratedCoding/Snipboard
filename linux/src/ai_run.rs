@@ -3,12 +3,13 @@
 //! hands every piece back to `ai_http_event`. Also: the saved AI configuration, and API keys in KDE Wallet.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
-use crate::ai::{self, AiConfig, HttpRequest, ProbeResult, Profile, Sampling, StreamReader};
+use crate::ai::{self, AiConfig, HttpRequest, ProbeResult, Profile, Sampling, StreamReader, Work};
+use crate::format::Call;
 use crate::qt_clipboard::ffi;
 
 // ---- Saved configuration (Qt thread) ----
@@ -19,6 +20,8 @@ thread_local! {
     /// What a server has refused this session, by "address model": (the thinking switch, the sampling settings).
     /// Later requests leave those out instead of failing first.
     static REFUSED: RefCell<HashMap<String, (bool, bool)>> = RefCell::new(HashMap::new());
+    /// The models (by "address model") that refused the writing tools this session: they're asked for words only.
+    static NO_TOOLS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
 fn ensure_config() {
@@ -128,6 +131,11 @@ fn key_for(p: &Profile) -> Result<String, String> {
     if p.has_key { read_key(&p.id) } else { Ok(String::new()) }
 }
 
+/// The picture server's key.
+pub fn picture_key(s: &crate::pictures::PictureServer) -> Result<String, String> {
+    key_for(&Profile { id: crate::pictures::KEY_ID.into(), has_key: s.has_key, ..Default::default() })
+}
+
 thread_local! {
     /// Keys given directly for a profile id (the Test button with a key not saved yet, or SNIPBOARD_AI_KEY on the
     /// command line), used instead of the wallet.
@@ -156,6 +164,8 @@ pub enum Event {
     /// A request finished: the cleaned answer (ok) or the problem in plain words; `note` adds a remark (a backup
     /// stood in, the switch didn't work, …).
     Done { ok: bool, text: String, message: String, model: String },
+    /// The model called the writing tools (only for a request that offers them): the calls, remarks, and the model.
+    Calls { calls: Vec<Call>, notes: Vec<String>, profile: Box<Profile> },
 }
 
 pub type Sink = Rc<dyn Fn(Event)>;
@@ -163,7 +173,7 @@ pub type Sink = Rc<dyn Fn(Event)>;
 /// What a chat job asks.
 #[derive(Clone)]
 pub enum Ask {
-    Transform { instruction: String, text: String, temperature: f64 },
+    Transform(Work),
     Test,
 }
 
@@ -189,6 +199,8 @@ struct Chat {
     http: u32,
     /// The current model has been retried once without what its server refused.
     retried: bool,
+    /// The current model can't use the writing tools, so it's asked for new words only.
+    no_tools: bool,
     /// Remarks for the final message (a refused switch, …).
     notes: Vec<String>,
     /// Test only: the first run's result while a second run, without the switch, checks whether the model thinks
@@ -199,17 +211,33 @@ struct Chat {
     loading_shown: bool,
 }
 
-/// A model file being downloaded for the built-in engine.
+/// A model being downloaded for the built-in engine: one file after the other.
 struct Download {
     model: String,
+    dir: PathBuf,
+    /// The file on its way, then those still to come.
+    parts: VecDeque<crate::builtin::Part>,
     file: std::fs::File,
     part: PathBuf,
-    dest: PathBuf,
     hasher: sha2::Sha256,
+    /// Bytes of this file, of the files before it, and of all of them.
     done: u64,
+    before: u64,
     total: u64,
-    sha256: String,
     last_progress: Option<Instant>,
+}
+
+/// A whole reply, for `fetch`.
+pub struct Fetched {
+    pub code: i32,
+    pub status: i32,
+    pub timed_out: bool,
+    pub body: Vec<u8>,
+}
+
+struct Fetch {
+    body: Vec<u8>,
+    then: Box<dyn FnOnce(Fetched)>,
 }
 
 struct Detect {
@@ -222,11 +250,58 @@ enum Kind {
     Chat(Box<Chat>),
     Detect(Detect),
     Download(Box<Download>),
+    Fetch(Box<Fetch>),
+    /// Work on another thread (reading a picture); `still_wanted` ends it.
+    Waiting,
 }
 
 struct Job {
     kind: Kind,
     sink: Sink,
+}
+
+/// Holds job number `job` while something else is being done for it.
+pub fn wait(job: i32) {
+    JOBS.with(|j| j.borrow_mut().jobs.insert(job, Job { kind: Kind::Waiting, sink: Rc::new(|_| {}) }));
+}
+
+/// The waiting is over: false when the job was cancelled meanwhile.
+pub fn still_wanted(job: i32) -> bool {
+    JOBS.with(|j| j.borrow_mut().jobs.remove(&job)).is_some()
+}
+
+/// Sends a request and hands its whole reply to `then` (not when the job is cancelled first).
+pub fn fetch(job: i32, r: &HttpRequest, first_ms: u32, then: Box<dyn FnOnce(Fetched)>) {
+    let id = JOBS.with(|j| {
+        let mut j = j.borrow_mut();
+        j.jobs.insert(job, Job { kind: Kind::Fetch(Box::new(Fetch { body: Vec::new(), then })), sink: Rc::new(|_| {}) });
+        j.http_id(job, 0)
+    });
+    start_http(id, r, first_ms, 60_000);
+}
+
+fn fetch_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u8]) {
+    const MOST: usize = 60 << 20;
+    let finished = JOBS.with(|j| {
+        let mut j = j.borrow_mut();
+        let Some(Job { kind: Kind::Fetch(f), .. }) = j.jobs.get_mut(&job) else { return None };
+        if kind == 0 && f.body.len() <= MOST {
+            f.body.extend_from_slice(data);
+            return None;
+        }
+        j.jobs.remove(&job)
+    });
+    if kind == 0 {
+        // (Too long a reply is stopped; its start is no picture.)
+        if finished.is_some() {
+            ffi::ai_http_cancel(id);
+        } else {
+            ffi::ai_http_activity(id);
+        }
+    }
+    if let Some(Job { kind: Kind::Fetch(f), .. }) = finished {
+        (f.then)(Fetched { code, status, timed_out: kind > 1, body: f.body });
+    }
 }
 
 #[derive(Default)]
@@ -315,6 +390,7 @@ pub fn chat(job: i32, chain: Vec<Profile>, ask: Ask, sink: Sink) {
                     skipped: Vec::new(),
                     http: 0,
                     retried: false,
+                    no_tools: false,
                     notes: Vec::new(),
                     compare: None,
                     load_started: None,
@@ -415,22 +491,20 @@ const TIMER: i32 = -100;
 
 /// The built-in model: starts its helper program (or reuses it) and waits for it to be ready.
 fn builtin_start(job: i32, p: Profile) -> Vec<(Sink, Event)> {
-    let chars = JOBS.with(|j| match j.borrow().jobs.get(&job).map(|jb| &jb.kind) {
+    let (chars, extra, sees) = JOBS.with(|j| match j.borrow().jobs.get(&job).map(|jb| &jb.kind) {
         Some(Kind::Chat(c)) => match &c.ask {
-            Ask::Transform { text, .. } => text.chars().count().min(crate::builtin::MAX_CHARS),
-            Ask::Test => ai::TEST_TEXT.len(),
+            Ask::Transform(w) => (w.text.chars().count(), w.extra, w.picture.is_some()),
+            Ask::Test => (ai::TEST_TEXT.len(), 0, false),
         },
-        _ => 0,
+        _ => (0, 0, false),
     });
-    let too_long = JOBS.with(|j| match j.borrow().jobs.get(&job).map(|jb| &jb.kind) {
-        Some(Kind::Chat(c)) => matches!(&c.ask, Ask::Transform { text, .. } if text.chars().count() > crate::builtin::MAX_CHARS),
-        _ => false,
-    });
+    let too_long = chars > crate::builtin::MAX_CHARS;
+    let eyes = if sees { crate::builtin::eyes_file(&p.model) } else { None };
     let started = match crate::builtin::model_file(&p.model) {
         _ if too_long => Err(
             "The text is too long for it: the built-in model takes up to 4,000 characters (about a page). Use a model on a server for long texts, or select part of the text.".to_string(),
         ),
-        Some(f) if f.is_file() => crate::builtin::ensure(&f, crate::builtin::context_for(chars)),
+        Some(f) if f.is_file() => crate::builtin::ensure(&f, crate::builtin::context_for(chars, extra), eyes),
         _ if crate::builtin::missing_folder(&p.model).is_some() => Err(format!(
             "Its model's folder can't be found ({}). If it's on a drive that isn't connected, connect it; or download the model again in Settings > AI (press Edit next to the model).",
             crate::builtin::missing_folder(&p.model).unwrap_or_default().display()
@@ -569,54 +643,53 @@ pub fn download(job: i32, model: &str, folder: Option<PathBuf>, sink: Sink) {
         fail(format!("There's no folder at {}.", dir.display()));
         return;
     }
+    let parts: VecDeque<_> = m.missing(&dir).into();
+    let total: u64 = parts.iter().map(|p| p.size).sum();
+    let Some(first) = parts.front().copied() else {
+        record_model_folder(model, &dir);
+        sink(Event::Done { ok: true, text: String::new(), message: "It's already downloaded.".into(), model: model.to_string() });
+        return;
+    };
     if let Some(free) = crate::builtin::free_space(&dir) {
-        let need = m.size + 200_000_000;
-        if free < need {
+        if free < total + 200_000_000 {
             fail(format!(
                 "There isn't enough free space: the model needs {}, and {} is free in {}.",
-                crate::builtin::size_text(m.size),
+                crate::builtin::size_text(total),
                 crate::builtin::size_text(free),
                 dir.display()
             ));
             return;
         }
     }
-    let part = dir.join(format!("{}.part", m.file));
-    let file = match std::fs::File::create(&part) {
+    let (part, file) = match new_part(&dir, &first) {
         Ok(f) => f,
         Err(e) => {
-            fail(if e.kind() == std::io::ErrorKind::PermissionDenied {
-                format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", dir.display())
-            } else {
-                format!("Couldn't write {}: {e}", part.display())
-            });
+            fail(e);
             return;
         }
     };
     use sha2::Digest;
+    let d = Download { model: model.to_string(), dir, parts, file, part, hasher: sha2::Sha256::new(), done: 0, before: 0, total, last_progress: None };
     let id = JOBS.with(|j| {
         let mut j = j.borrow_mut();
-        let id = j.http_id(job, 0);
-        j.jobs.insert(
-            job,
-            Job {
-                kind: Kind::Download(Box::new(Download {
-                    model: model.to_string(),
-                    file,
-                    part,
-                    dest: dir.join(m.file),
-                    hasher: sha2::Sha256::new(),
-                    done: 0,
-                    total: m.size,
-                    sha256: m.sha256.to_string(),
-                    last_progress: None,
-                })),
-                sink,
-            },
-        );
-        id
+        j.jobs.insert(job, Job { kind: Kind::Download(Box::new(d)), sink });
+        j.http_id(job, 0)
     });
-    ffi::ai_http_start(id, "GET", m.url, &["Accept: */*".to_string()], &[], 30_000, 60_000);
+    get_part(id, &first);
+}
+
+/// An empty file for a download.
+fn new_part(dir: &std::path::Path, p: &crate::builtin::Part) -> Result<(PathBuf, std::fs::File), String> {
+    let part = dir.join(format!("{}.part", p.file));
+    match std::fs::File::create(&part) {
+        Ok(f) => Ok((part, f)),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", dir.display())),
+        Err(e) => Err(format!("Couldn't write {}: {e}", part.display())),
+    }
+}
+
+fn get_part(id: u32, p: &crate::builtin::Part) {
+    ffi::ai_http_start(id, "GET", p.url, &["Accept: */*".to_string()], &[], 30_000, 60_000);
 }
 
 fn download_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u8]) -> Vec<(Sink, Event)> {
@@ -624,6 +697,7 @@ fn download_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u
     use std::io::Write;
     let mut out = Vec::new();
     let mut finished: Option<(bool, String)> = None;
+    let mut next = None;
     JOBS.with(|j| {
         let mut j = j.borrow_mut();
         let Some(Job { kind: Kind::Download(d), sink }) = j.jobs.get_mut(&job) else { return };
@@ -643,7 +717,7 @@ fn download_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u
                 let now = Instant::now();
                 if d.last_progress.is_none_or(|t| now.duration_since(t).as_millis() >= 250) {
                     d.last_progress = Some(now);
-                    out.push((sink.clone(), Event::Progress { phase: "download".into(), preview: format!("{} {}", d.done, d.total), model: d.model.clone() }));
+                    out.push((sink.clone(), Event::Progress { phase: "download".into(), preview: format!("{} {}", d.before + d.done, d.total), model: d.model.clone() }));
                 }
             }
             1 => {
@@ -655,25 +729,41 @@ fn download_event(job: i32, id: u32, kind: u8, code: i32, status: i32, data: &[u
                 let _ = d.file.flush();
                 let digest = std::mem::take(&mut d.hasher).finalize();
                 let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-                if d.done != d.total || hex != d.sha256 {
+                let Some(p) = d.parts.pop_front() else { return };
+                if d.done != p.size || hex != p.sha256 {
                     finished = Some((false, "The downloaded file was damaged (its checksum didn't match), so it was deleted. Try again.".into()));
                     return;
                 }
-                if let Err(e) = std::fs::rename(&d.part, &d.dest) {
+                if let Err(e) = std::fs::rename(&d.part, d.dir.join(p.file)) {
                     finished = Some((false, format!("The model couldn't be saved: {e}")));
                     return;
                 }
-                if let Some(dir) = d.dest.parent() {
-                    record_model_folder(&d.model, dir);
+                d.before += p.size;
+                d.done = 0;
+                if let Some(p) = d.parts.front().copied() {
+                    match new_part(&d.dir, &p) {
+                        Ok((part, file)) => {
+                            (d.part, d.file) = (part, file);
+                            next = Some(p);
+                        }
+                        Err(e) => finished = Some((false, e)),
+                    }
+                    return;
                 }
                 finished = Some((true, format!("Downloaded and checked ({}).", crate::builtin::size_text(d.total))));
             }
             _ => finished = Some((false, "The download stopped: nothing arrived for a minute. Try again.".into())),
         }
     });
+    if let Some(p) = next {
+        let id = JOBS.with(|j| j.borrow_mut().http_id(job, 0));
+        get_part(id, &p);
+    }
     if let Some((ok, message)) = finished {
         if let Some(Job { kind: Kind::Download(d), sink }) = JOBS.with(|j| j.borrow_mut().jobs.remove(&job)) {
-            if !ok {
+            if ok {
+                record_model_folder(&d.model, &d.dir);
+            } else {
                 let _ = std::fs::remove_file(&d.part);
             }
             out.push((sink, Event::Done { ok, text: String::new(), message, model: d.model.clone() }));
@@ -691,11 +781,16 @@ pub fn ai_http_event(id: u32, kind: u8, code: i32, status: i32, data: &[u8]) {
     let which = JOBS.with(|j| match j.borrow().jobs.get(&job).map(|jb| &jb.kind) {
         Some(Kind::Detect(_)) => 0,
         Some(Kind::Download(_)) => 2,
+        Some(Kind::Fetch(_)) => 3,
         _ => 1,
     });
     let out = match which {
         0 => detect_event(job, slot, id, kind, code, status, data),
         2 => download_event(job, id, kind, code, status, data),
+        3 => {
+            fetch_event(job, id, kind, code, status, data);
+            return;
+        }
         _ => chat_event(job, id, kind, code, status, data),
     };
     emit(out);
@@ -909,8 +1004,10 @@ fn start_request(job: i32) {
             p.thinking = "default".into();
         }
         let (no_switch, no_sampling) = REFUSED.with(|r| r.borrow().get(&refused_key(&p)).copied().unwrap_or_default());
+        c.no_tools = NO_TOOLS.with(|n| n.borrow().contains(&refused_key(&p)));
         let temperature = match &c.ask {
-            Ask::Transform { temperature, .. } => *temperature,
+            Ask::Transform(w) if w.tools && !c.no_tools => w.temperature.min(ai::EXACT),
+            Ask::Transform(w) => w.temperature,
             Ask::Test => ai::BALANCED,
         };
         let mut sampling = Sampling::for_text(temperature, 0);
@@ -920,7 +1017,8 @@ fn start_request(job: i32) {
         }
         sampling.send_switch = !no_switch;
         let req = match &c.ask {
-            Ask::Transform { instruction, text, .. } => ai::transform_request(&p, &c.key, instruction, text, &sampling),
+            Ask::Transform(w) if w.tools && c.no_tools => ai::transform_request(&p, &c.key, &Work { tools: false, ..w.clone() }, &sampling),
+            Ask::Transform(w) => ai::transform_request(&p, &c.key, w, &sampling),
             Ask::Test => ai::test_request(&p, &c.key, &sampling),
         };
         c.stage = Stage::Streaming;
@@ -961,6 +1059,15 @@ fn stream_error(p: &Profile, code: i32, status: i32, server: &str) -> String {
 
 fn chat_result(c: &mut Chat, p: &Profile, code: i32, status: i32) -> Outcome {
     let fail = |message: String| Outcome::Done(Event::Done { ok: false, text: String::new(), message, model: p.name.clone() });
+    let offered = matches!(&c.ask, Ask::Transform(w) if w.tools) && !c.no_tools;
+    // The server or model refused the list of tools: ask for new words only.
+    if offered && matches!(status, 400 | 404 | 422 | 500 | 501) {
+        let said = c.reader.error.as_deref().unwrap_or(&c.reader.other);
+        if crate::format::matches(said, r"\btools?\b|tool_choice|function call") {
+            NO_TOOLS.with(|n| n.borrow_mut().insert(refused_key(p)));
+            return Outcome::Again;
+        }
+    }
     // A "bad request" naming the thinking switch or the sampling settings: try once more without them, and leave
     // them out for this model from now on.
     if status == 400 && !c.retried {
@@ -1047,7 +1154,11 @@ fn chat_result(c: &mut Chat, p: &Profile, code: i32, status: i32) -> Outcome {
             }
             done(answer.clone(), join_notes(format!("{m} {}", rewrite_quote(&answer)), &notes))
         }
-        Ask::Transform { .. } => {
+        Ask::Transform(w) => {
+            let calls = if offered { c.reader.calls() } else { Vec::new() };
+            if !calls.is_empty() {
+                return Outcome::Done(Event::Calls { calls, notes, profile: Box::new(p.clone()) });
+            }
             if answer.is_empty() {
                 return fail(if c.reader.thinking_chars > 0 {
                     "The model only thought and gave no answer. Try again, or set Thinking to Off in the model's setup (Settings > AI).".into()
@@ -1056,6 +1167,11 @@ fn chat_result(c: &mut Chat, p: &Profile, code: i32, status: i32) -> Outcome {
                 } else {
                     "The model returned nothing. Try rewording the request.".into()
                 });
+            }
+            if offered {
+                notes.push("The model wrote text instead of using the formatting tools, so check the words.".into());
+            } else if w.tools {
+                notes.push(format!("“{}” can't use formatting tools, so only the words could change.", p.name));
             }
             done(answer, notes.join(" "))
         }
@@ -1092,8 +1208,10 @@ fn test_verdict(c: &Chat, p: &Profile, thinks: Option<bool>) -> Event {
 
 /// Runs a detection or a request without any window and prints what happens (for tests and troubleshooting).
 /// The key comes from SNIPBOARD_AI_KEY. Options: --engine <e> (skips detection), --thinking off|on|default,
-/// --first <secs>, --quiet <secs>, --switch <json>, --prompt-switch <text>, --temperature <t>; the text comes from
-/// standard input.
+/// --first <secs>, --quiet <secs>, --switch <json>, --prompt-switch <text>, --temperature <t>, --backup <address>
+/// <model>; the text comes from standard input. `--ai-ask … --picture <file>`: the request is about a picture, and the
+/// text is what was read from it. `--ai-format` (the same options, and --pictures <address> <model>) may change the
+/// text's look too, and prints the finished tile as JSON.
 pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("QT_QPA_PLATFORM").is_none() {
         // SAFETY: called at start, before any thread exists.
@@ -1108,6 +1226,7 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
     let mut engine = String::new();
     let mut switch = None;
     let mut temperature = ai::BALANCED;
+    let (mut picture, mut backup) = (None, None);
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1118,6 +1237,14 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
             "--switch" => switch = it.next(),
             "--prompt-switch" => p.prompt_switch = it.next().unwrap_or_default(),
             "--temperature" => temperature = it.next().and_then(|v| v.parse().ok()).unwrap_or(ai::BALANCED),
+            "--picture" => picture = it.next(),
+            "--backup" => backup = Some((it.next().unwrap_or_default(), it.next().unwrap_or_default())),
+            "--pictures" => {
+                let endpoint = ai::normalize_endpoint(&it.next().unwrap_or_default()).unwrap_or_default();
+                let s = crate::pictures::PictureServer { endpoint, model: it.next().unwrap_or_default(), has_key: false };
+                // For this run only: nothing is saved.
+                CONFIG.with(|c| c.borrow_mut().as_mut().map(|c| c.0.pictures = Some(s)));
+            }
             _ => pos.push(a),
         }
     }
@@ -1141,6 +1268,9 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
     let done = Rc::new(std::cell::Cell::new(false));
     let fin = done.clone();
     let last_pct = Rc::new(RefCell::new(-1i64));
+    let tile: Rc<RefCell<Option<crate::ai_format::SharedTile>>> = Rc::new(RefCell::new(None));
+    let shown = if mode == "format" { Some(tile.clone()) } else { None };
+    let begun = Instant::now();
     let quit_sink: Sink = Rc::new(move |ev: Event| match ev {
         Event::Progress { phase, preview, model } if phase == "download" => {
             let n: Vec<f64> = preview.split(' ').filter_map(|v| v.parse().ok()).collect();
@@ -1161,7 +1291,13 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
         }
         Event::Done { ok, text, message, model } => {
             if ok {
-                println!("{text}");
+                match shown.as_ref().and_then(|t| t.borrow().clone()) {
+                    Some(t) => {
+                        let t = t.borrow();
+                        println!("{}", t.editor.result_json(t.calls.as_deref(), &message, begun.elapsed().as_secs_f64()));
+                    }
+                    None => println!("{text}"),
+                }
                 if !message.is_empty() {
                     eprintln!("[{model}] {message}");
                 }
@@ -1172,6 +1308,7 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
             fin.set(true);
             ffi::app_quit();
         }
+        Event::Calls { .. } => {}
     });
     if mode == "detect" {
         detect(reserve_job(), &base, &key, quit_sink);
@@ -1206,8 +1343,21 @@ pub fn command_line(mode: &str, args: Vec<String>) -> i32 {
         p.sanitize();
         // The key is given directly (SNIPBOARD_AI_KEY), not read from the wallet.
         set_key_override("cli", Some(key.clone()));
-        let ask = if instruction == "--test" { Ask::Test } else { Ask::Transform { instruction: instruction.clone(), text, temperature } };
-        chat(reserve_job(), vec![p], ask, quit_sink);
+        let mut chain = vec![p.clone()];
+        if let Some((address, model)) = backup {
+            let engine = if address == "builtin" { "builtin".into() } else { "openai".into() };
+            chain.push(Profile { id: "backup".into(), endpoint: ai::normalize_endpoint(&address).unwrap_or_default(), name: model.clone(), model, engine, ..p });
+        }
+        if instruction == "--test" {
+            chat(reserve_job(), chain, Ask::Test, quit_sink);
+        } else {
+            let text = text.trim_matches('\n').to_string();
+            let t = Rc::new(RefCell::new(crate::ai_format::Tile { editor: crate::restyle::editor(&text, None, false, if mode == "format" { instruction } else { "" }), calls: None }));
+            *tile.borrow_mut() = Some(t.clone());
+            let picture = picture.and_then(|f| std::fs::read(f).ok());
+            let work = Work { instruction: instruction.clone(), text, temperature, ..Default::default() };
+            crate::ai_format::run(reserve_job(), chain, t, work, picture, quit_sink);
+        }
     }
     if !done.get() {
         ffi::app_exec();

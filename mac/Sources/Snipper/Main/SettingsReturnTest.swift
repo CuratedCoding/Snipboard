@@ -56,7 +56,81 @@ final class SettingsReturnTest: NSObject, NSApplicationDelegate {
         _ = c.windowShouldClose(c.window!)
         check(!c.window!.isVisible, "X in Settings closes the window when it was opened from outside")
 
+        checkTitleAndPermissions(c)
+        checkQuit()
+        checkGrip()
+
         print("\(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
+    }
+
+    private func checkTitleAndPermissions(_ c: MainWindowController) {
+        c.showLanding()
+        c.showWindow(nil)
+        check(c.window!.title == AppInfo.name, "title without Settings: just the name")
+        c.showSettings()
+        check(c.window!.title == "\(AppInfo.name) \(AppInfo.version)", "title in Settings: name and version")
+        let t = c.root.settings.rowTitles
+        let want = Permissions.Kind.allCases.map(\.title)
+        for k in want { check(t.filter { $0 == k }.count == 1, "\(k) is in Settings once") }
+        if let header = t.firstIndex(of: "Permissions") {
+            check(want.allSatisfy { (t.firstIndex(of: $0) ?? -1) > header }, "all of them are under Permissions")
+        } else { check(false, "there's a Permissions section") }
+        check(!t.contains("Paste into other apps"), "the old Accessibility card is gone")
+        c.root.settings.scrollToPermissions()
+        check(c.root.settings.scrollOffset > 0, "Permissions… scrolls down to the section")
+        c.closeSettings()
+        check(c.window!.title == AppInfo.name, "title after Settings: just the name again")
+
+        AppSettings.shared.micByDefault = false
+        check(!Permissions.isWanted(.microphone), "the microphone isn't missing while sound from it is off")
+        AppSettings.shared.micByDefault = true
+        check(Permissions.isWanted(.microphone), "the microphone is needed once it's on")
+        AppSettings.shared.micByDefault = false
+    }
+
+    private func checkQuit() {
+        let qt = QuitQuestion.text()
+        check(qt.string == "While closed no\nShortcuts will be available\nand no clipboard history will be stored", "the Quit question's words")
+        var boldWords: [String] = []
+        qt.enumerateAttribute(.font, in: NSRange(location: 0, length: qt.length)) { v, r, _ in
+            if let f = v as? NSFont, NSFontManager.shared.traits(of: f).contains(.boldFontMask) { boldWords.append((qt.string as NSString).substring(with: r)) }
+        }
+        check(boldWords == ["Shortcuts", "history"], "only Shortcuts and history are bold")
+        check((qt.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment == .center, "the Quit question's words are centred")
+        let qq = QuitQuestion.make()
+        check(qq.buttons.map(\.title) == ["Cancel", "Quit"] && qq.buttons[1].keyEquivalent == "\r" && qq.buttons[0].keyEquivalent == "\u{1b}", "the Quit question's buttons")
+        if let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first {
+            check(AppDelegate.isDock(dock.processIdentifier), "the Dock is recognised")
+        }
+        check(!AppDelegate.isDock(ProcessInfo.processInfo.processIdentifier), "another program isn't taken for the Dock")
+        check(!AppDelegate.isFromDock(nil), "no quit request isn't one from the Dock")
+    }
+
+    private func checkGrip() {
+        let screens = [NSRect(x: 0, y: 0, width: 1000, height: 800), NSRect(x: 1000, y: 100, width: 1200, height: 900)]
+        func kept(_ x: CGFloat, _ y: CGFloat, _ mx: CGFloat, _ my: CGFloat) -> NSRect {
+            OverlayToolbarWindow.keptOnScreen(NSRect(x: x, y: y, width: 300, height: 48), screens: screens, near: NSPoint(x: mx, y: my))
+        }
+        check(kept(200, 300, 210, 320).origin == NSPoint(x: 200, y: 300), "a bar inside the display stays where it's dragged")
+        check(kept(-50, 790, 0, 799).origin == NSPoint(x: 0, y: 752), "a bar can't go off the edge")
+        check(kept(995, 500, 1005, 520).origin == NSPoint(x: 1000, y: 500), "a bar can be dragged to another display")
+
+        let co = CaptureCoordinator.shared
+        let bar = OverlayToolbarWindow(screen: NSScreen.main!, coordinator: co)
+        bar.showCaptureContent()
+        let f = NSScreen.main!.frame
+        check(abs(bar.frame.midX - f.midX) <= 1 && bar.frame.maxY == f.maxY - Fluent.overlayToolbarTopMargin, "a capture starts with the bar at the top centre")
+        func grip() -> OverlayGrip? { bar.contentView?.subviews.compactMap { $0 as? OverlayGrip }.first }
+        check(grip().map { !$0.isHidden && $0.frame.minX < 8 } ?? false, "the snip bar has its grip at the left end")
+        bar.drag(to: NSPoint(x: f.minX + 200, y: f.minY + 300), grabbedAt: NSPoint(x: 10, y: 20))
+        let at = bar.frame
+        check(at.origin == NSPoint(x: f.minX + 190, y: f.minY + 280), "dragging moves the bar with the mouse")
+        bar.showExtractorContent(onBack: {}, onSettings: {}, onCancel: {})
+        check(grip().map { !$0.isHidden && $0.frame.minX < 8 } ?? false, "the Text Extractor bar has it too")
+        check(bar.frame.minX == at.minX && bar.frame.maxY == at.maxY, "switching tools leaves the bar where it was dragged")
+        let fresh = OverlayToolbarWindow(screen: NSScreen.main!, coordinator: co)
+        check(abs(fresh.frame.midX - f.midX) <= 1, "the next capture starts at the top centre again")
+        for w in [bar, fresh] { w.orderOut(nil) }
     }
 }

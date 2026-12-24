@@ -1,5 +1,6 @@
 // SnipBoard for Linux.
 mod ai;
+mod ai_format;
 mod ai_run;
 mod aibridge;
 mod apps;
@@ -7,12 +8,16 @@ mod builtin;
 mod autostart;
 mod clip;
 mod engine;
+mod format;
+mod look;
 mod ocr;
 mod paste;
+mod pictures;
 mod placement;
 mod kde;
 mod ppocr;
 mod qt_clipboard;
+mod restyle;
 mod settings;
 mod shortcut;
 mod snipper;
@@ -44,17 +49,21 @@ Usage: snipboard [options]
   --clipboard-store <dir>   keep the clipboard history and settings in <dir> (for tests)
   --screenshot <file.png>   save a picture of one of SnipBoard's windows with sample content, then quit
   --state <name>            what the screenshot shows: clipboard, clipboard-dark, clipboard-select, clipboard-search,
-                            clipboard-ai, clipboard-ai-busy, settings, settings-clipboard, settings-text,
-                            settings-ai, settings-model, settings-builtin, settings-action, snipper, snipper-modemenu,
+                            clipboard-ai, clipboard-ai-busy, clipboard-look, settings, settings-clipboard, settings-text,
+                            settings-ai, settings-model, settings-builtin, settings-pictures, settings-action, snipper, snipper-modemenu,
                             snipper-delaymenu, snipper-moremenu, snipper-clipboard, editor, editor-compact, editor-text, capture,
-                            extractor, toast
+                            extractor, toast, quit
   --help                    show this help
 
 Shortcuts (the Windows key is Meta): Meta+Shift+S starts a snip, Meta+Shift+V opens the clipboard panel,
 Meta+Shift+T opens Text Extractor. They can be changed in Settings. SnipBoard starts hidden at login and has an icon in the system tray.
 
-AI: the clipboard panel's AI button rewrites a tile's text with a model set up in Settings > AI (Ollama, LM Studio,
-vLLM, SGLang, llama.cpp or any OpenAI-compatible service). Help: /usr/share/snipboard/ai-help.html";
+AI: the clipboard panel's AI button rewrites a tile's text, changes how it looks, or answers questions about a
+picture, with a model set up in Settings > AI (built in, Ollama, LM Studio, vLLM, SGLang, llama.cpp or any
+OpenAI-compatible service). Help: /usr/share/snipboard/ai-help.html";
+
+/// The "app" that the AI box's tiles come from.
+pub const SOURCE_AI: &str = "snipboard-ai";
 
 /// The tray icon, from the Mac app's icon.
 const TRAY_ICONS: &[&[u8]] = &[
@@ -74,7 +83,7 @@ pub fn tray_action(action: &str) {
         "main" => state::for_each_view(|obj| obj.main_requested()),
         "text" => state::for_each_view(|obj| obj.extractor_requested()),
         "settings" => open_settings(""),
-        "quit" => qt_clipboard::ffi::app_quit(),
+        "quit" => state::for_each_view(|obj| obj.quit_asked()),
         _ => {}
     }
 }
@@ -157,7 +166,28 @@ fn listen(socket: &Path) {
 }
 
 /// The Mac screenshot mode's example history (never used with the real history).
-fn populate_samples(store: &mut ClipStore) {
+fn populate_samples(store: &mut ClipStore, state: &str) {
+    if state.starts_with("clipboard-look") {
+        // Tiles the AI box formatted.
+        let picture = take_png(|b| {
+            ffi::sample_image_png(b);
+            true
+        });
+        for (text, request, with_picture) in [
+            ("Buy milk\nCall the plumber\nBook the dentist", "make it a bulleted list", false),
+            ("Meet at the harbour on Saturday at nine", "make it italic, underline Saturday and highlight nine in yellow", true),
+            ("The quick brown fox jumps over the lazy dog, then it runs through the long grass, over the hill, past the mill and all the way back home again before anyone notices.", "make it bold and dark blue", false),
+            ("Spring launch\nEverything is ready for Friday", "centre it, make the first line a heading and make Friday red", false),
+        ] {
+            let mut e = restyle::editor(text, None, false, request);
+            e.apply_plainly(None);
+            if let Some(p) = picture.as_deref().filter(|_| with_picture).and_then(restyle::copied_picture) {
+                e.add_picture(p);
+            }
+            store.add(&e.snapshot(), Some(SOURCE_AI.into()), None, Utc::now(), &qt_image_info);
+        }
+        return;
+    }
     let file = store.root.join("Quarterly report 2026.pdf");
     let _ = std::fs::write(&file, b"%PDF-1.4");
     let uri = format!("file://{}\r\n", file.display().to_string().replace(' ', "%20"));
@@ -219,14 +249,16 @@ fn main() {
             "--snip" => opts.start = "snip".into(),
             "--text-extractor" => opts.start = "text".into(),
             "--clipboard" => opts.start = "clipboard".into(),
-            "--ai-detect" | "--ai-ask" | "--ai-download" => {
+            "--ai-detect" | "--ai-ask" | "--ai-format" | "--ai-download" => {
                 let mode = match a.as_str() {
                     "--ai-detect" => "detect",
                     "--ai-download" => "download",
+                    "--ai-format" => "format",
                     _ => "ask",
                 };
                 std::process::exit(ai_run::command_line(mode, args.collect()));
             }
+            "--format" => std::process::exit(restyle::command(args.collect())),
             "--ai-move-model" => std::process::exit(ai_run::move_command(args.collect())),
             // The text reader's helper process (ppocr.rs).
             "--read-text" => ppocr::helper(),
@@ -300,7 +332,7 @@ fn main() {
 
     let mut store = ClipStore::open(&root);
     if shot {
-        populate_samples(&mut store);
+        populate_samples(&mut store, &opts.state);
     }
     state::set_store(store);
     if opts.background {

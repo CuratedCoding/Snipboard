@@ -145,7 +145,7 @@ final class AppSettings {
     var extractorTable: Bool { get { bool("extractorTable") } set { set(newValue, "extractorTable") } }
     var openAtLogin: Bool { get { bool("openAtLogin") } set { set(newValue, "openAtLogin") } }
     var loginItemConfigured: Bool { get { bool("loginItemConfigured") } set { d.set(newValue, forKey: "loginItemConfigured") } }
-    /// ⌘Q (and Quit in the Dock) only hides the app; holding ⌘Q quits.
+    /// ⌘Q only hides the app; holding ⌘Q quits.
     var holdToQuit: Bool { get { bool("holdToQuit") } set { set(newValue, "holdToQuit") } }
     /// The floating toolbar opens on the display with the mouse (true) or on the main display (false).
     var toolbarOnMouseDisplay: Bool { get { bool("toolbarOnMouseDisplay") } set { set(newValue, "toolbarOnMouseDisplay") } }

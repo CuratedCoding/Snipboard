@@ -213,7 +213,7 @@ FocusScope {
     }
 
     // ---- AI (Mac: openWrite / submitWrite; PowerToys Advanced Paste) ----
-    function isWritable(r) { return !!r && r.kind !== "image" && r.kind !== "files" }
+    function isWritable(r) { return !!r && r.kind !== "files" }
     function openAi(id) {
         if (!aiShown) return
         if (searchActive) closeSearch()
@@ -225,6 +225,7 @@ FocusScope {
         if (aiProfileId === "" || !(panel.aiCfg.profiles || []).some(p => p.id === aiProfileId)) aiProfileId = panel.aiCfg.lastProfile || ""
         setAiSource(focusedId)
         setFocus("ai")
+        aiBox.field.selectAll()         // typing replaces the last request
     }
     function closeAi() {
         if (aiBusy) { ai.cancel(aiRequest); aiBusy = false }
@@ -237,14 +238,15 @@ FocusScope {
         const r = i < 0 ? null : rows.get(i)
         aiSourceId = isWritable(r) ? id : ""
         aiBox.sourceMissing = r !== null && aiSourceId === ""
-        const flat = aiSourceId !== "" ? r.display.replace(/\s+/g, " ").trim() : ""
+        aiBox.sourcePicture = aiSourceId !== "" && r.kind === "image"
+        const flat = aiSourceId !== "" && !aiBox.sourcePicture ? r.display.replace(/\s+/g, " ").trim() : ""
         aiBox.sourcePreview = flat.length > 48 ? flat.substring(0, 48) + "…" : flat
     }
     function submitAi(instruction, profileId, temperature) {
         if (aiBusy) return
         instruction = (instruction || "").trim()
         if (instruction === "") { aiBox.field.forceActiveFocus(); return }
-        if (aiSourceId === "") { aiBox.status = "Select a text tile to work on."; aiBox.statusIsError = true; return }
+        if (aiSourceId === "") { aiBox.status = "Select a text or picture tile to work on."; aiBox.statusIsError = true; return }
         aiBox.status = ""
         aiBox.phase = "connecting"
         aiBox.preview = ""
@@ -317,7 +319,7 @@ FocusScope {
             items.push({ glyph: "sendToTop", title: "Send to Top", action: () => engine.sendToTop(t.itemId) })
         if (t.kind === "image")
             items.push({ glyph: "pen", title: "Open in SnipBoard Editor", action: () => panel.editorRequested(t.itemId) })
-        if (aiShown && t.kind !== "image" && t.kind !== "files")
+        if (aiShown && t.kind !== "files")
             items.push({ glyph: "intelligence", title: "AI…", action: () => openAi(t.itemId) })
         items.push({ separator: true })
         items.push({ glyph: "trash", title: "Delete", action: () => engine.deleteItems(JSON.stringify([t.itemId])) })

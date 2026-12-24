@@ -1,8 +1,8 @@
 import AppKit
 
 /// Application lifecycle: main window, global shortcuts, in-app accelerators, and the "stay ready"
-/// behaviour (1.0.2): no menu-bar icon, ⌘Q hides instead of quitting (hold ⌘Q to quit), and the app
-/// only has a Dock icon while one of its windows is on screen.
+/// behaviour: ⌘Q hides instead of quitting (hold ⌘Q to quit), Quit in the Dock or the menu bar icon asks first, and
+/// the app only has a Dock icon while one of its windows is on screen.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
     private var quitMonitor: Any?
@@ -23,13 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startedAtLogin = LoginItem.launchedAtLogin
         DebugLog.write("app: launched (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"), \(Bundle.main.bundlePath)); "
             + "marked as login item \(LoginItem.launchMarkedAsLoginItem), signed in \(LoginItem.secondsSinceSignIn.map { "\(Int($0)) s" } ?? "unknown") ago, "
-            + "login item on \(LoginItem.isEnabled) -> \(startedAtLogin ? "stays hidden" : "shows the window")")
+            + "login item on \(LoginItem.isEnabled), kept in the Dock \(Self.isKeptInDock) -> \(startedAtLogin ? "stays hidden" : "shows the window")")
         // snipper: links (like ms-screenclip: on Windows), see CaptureLink.
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
         // Log out, restart and shut down must never be held up by the hold-to-quit rule.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             self?.allowTerminate = true
+            if QuitQuestion.isAsking { NSApp.abortModal() }
         }
     }
 
@@ -73,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Under the new app ID, "Open SnipBoard when you sign in" has to be registered again.
-        if carried && s.openAtLogin && AppInfo.registersLoginItemByDefault { LoginItem.set(true) }
+        if carried && s.openAtLogin { LoginItem.set(true) }
 
         let main = MainWindowController.make()
         MainWindowController.shared = main
@@ -82,8 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.setActivationPolicy(.accessory)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ClipboardPanelController.shared.show() }
         } else if startedAtLogin {
-            // Started by macOS at sign-in: no window and no Dock icon, just ready for the shortcuts.
-            NSApp.setActivationPolicy(.accessory)
+            // Started by macOS at sign-in: no window, just ready for the shortcuts. No Dock icon either, unless
+            // SnipBoard is kept in the Dock (then it shows as running, so its Dock menu has Quit).
+            NSApp.setActivationPolicy(Self.hiddenPolicy)
         } else {
             // Opened by the person (Finder, Launchpad, Dock): show the window and the Dock icon.
             NSApp.setActivationPolicy(.regular)
@@ -113,18 +115,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Quit and hide
 
-    /// Quit from the Dock menu (or anything else that asks the app to terminate) only hides the app,
-    /// unless hold-to-quit is off, the person held ⌘Q, or macOS is logging out / restarting / shutting down.
+    /// Quit in the Dock's right-click menu asks, then quits. Anything else that asks the app to terminate only hides
+    /// it, unless hold-to-quit is off, the person held ⌘Q, or macOS is logging out / restarting / shutting down.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if allowTerminate || !AppSettings.shared.holdToQuit { return .terminateNow }
+        if allowTerminate { return .terminateNow }
+        if QuitQuestion.isAsking { return .terminateCancel }
+        if Self.isFromDock(NSAppleEventManager.shared().currentAppleEvent) {
+            // Yes (or macOS started shutting down while it asked): quit. No: everything stays as it was.
+            return QuitQuestion.ask() || allowTerminate ? .terminateNow : .terminateCancel
+        }
+        if !AppSettings.shared.holdToQuit { return .terminateNow }
         noteQuitAttempt()
         hideWindowsNow()
         finishHide()
         return .terminateCancel
     }
 
-    /// "Quit SnipBoard" in the menu bar icon's menu: quits for real, as the Linux tray's Quit does.
+    /// Whether a quit request was sent by the Dock.
+    static func isFromDock(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEQuitApplication),
+              let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, pid > 0 else { return false }
+        return isDock(pid)
+    }
+    static func isDock(_ pid: pid_t) -> Bool { NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock" }
+
     func quitNow() { allowTerminate = true; NSApp.terminate(nil) }
+
+    /// "Quit SnipBoard" in the menu bar icon's menu: asks, then quits for real, as the Linux tray's Quit does.
+    func askToQuit() {
+        guard !QuitQuestion.isAsking else { return }
+        if QuitQuestion.ask() || allowTerminate { quitNow() }
+    }
+
+    /// Quits and opens again (macOS applies Screen Recording only after a restart).
+    func restart() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh",
+                       "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
+        do { try p.run() } catch { NSLog("Restart failed: \(error)"); NSSound.beep(); return }
+        quitNow()
+    }
 
     /// Menu item "Quit SnipBoard": a quick click hides the app at once.
     @objc func quitMenuClicked() {
@@ -224,7 +255,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func finishHide() {
         guard !hasVisibleAppWindows else { return }
         NSApp.deactivate()
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(Self.hiddenPolicy)
+    }
+
+    /// With no window open: no Dock icon, unless SnipBoard is kept in the Dock. A kept icon of an app without a Dock
+    /// presence looks closed, and its menu offers Open instead of Quit.
+    static var hiddenPolicy: NSApplication.ActivationPolicy { isKeptInDock ? .regular : .accessory }
+
+    /// Whether SnipBoard is one of the apps kept in the Dock.
+    static var isKeptInDock: Bool {
+        guard let apps = CFPreferencesCopyAppValue("persistent-apps" as CFString, "com.apple.dock" as CFString) as? [[String: Any]] else { return false }
+        let id = Bundle.main.bundleIdentifier, path = Bundle.main.bundleURL.standardizedFileURL.path
+        return apps.contains { app in
+            guard let tile = app["tile-data"] as? [String: Any] else { return false }
+            if let id, (tile["bundle-identifier"] as? String) == id { return true }
+            if let s = (tile["file-data"] as? [String: Any])?["_CFURLString"] as? String, let u = URL(string: s) { return u.standardizedFileURL.path == path }
+            return false
+        }
     }
 
     var hasVisibleAppWindows: Bool {
@@ -261,6 +308,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let current = MainWindowController.shared?.page ?? .landing
         showMain()
         MainWindowController.shared?.showSettings(returnTo: .init(page: open ? current : nil, reopenPanel: fromPanel))
+    }
+
+    /// "Permissions…": Settings, at its Permissions section.
+    func openPermissions() {
+        openSettings(fromPanel: false)
+        MainWindowController.shared?.root.settings.scrollToPermissions()
     }
 
     private func buildMainMenu() {

@@ -57,12 +57,42 @@ final class OverlayToolbarWindow: NSPanel {
         bar.refresh()
     }
 
-    /// Replaces the bar's contents and resizes the window, keeping it top-centre on its display.
+    /// Replaces the bar's contents and resizes the window, keeping it top-centre on its display, or where it was
+    /// dragged to during this capture.
     private func swapContent(_ v: NSView, size: NSSize) {
         let f = screenRef.frame
         v.frame = NSRect(origin: .zero, size: size)
+        let old = frame
         contentView = v
-        setFrame(NSRect(x: round(f.midX - size.width / 2), y: f.maxY - Fluent.overlayToolbarTopMargin - size.height, width: size.width, height: size.height), display: true)
+        var new = NSRect(x: round(f.midX - size.width / 2), y: f.maxY - Fluent.overlayToolbarTopMargin - size.height, width: size.width, height: size.height)
+        if moved {
+            new.origin = NSPoint(x: old.minX, y: old.maxY - size.height)
+            new = Self.keptOnScreen(new, screens: NSScreen.screens.map(\.frame), near: NSPoint(x: old.midX, y: old.midY))
+        }
+        setFrame(new, display: true)
+    }
+
+    /// Set once the bar has been dragged by its grip. Each capture makes a new bar, which starts at the top centre.
+    private(set) var moved = false
+
+    /// Moves the bar so the point it was picked up at stays under the mouse, on whichever display the mouse is.
+    func drag(to mouse: NSPoint, grabbedAt offset: NSPoint) {
+        moved = true
+        let to = NSRect(x: round(mouse.x - offset.x), y: round(mouse.y - offset.y), width: frame.width, height: frame.height)
+        setFrameOrigin(Self.keptOnScreen(to, screens: NSScreen.screens.map(\.frame), near: mouse).origin)
+    }
+
+    /// The bar inside the display that has `point` (or the nearest one), so it can't be lost off an edge.
+    static func keptOnScreen(_ r: NSRect, screens: [NSRect], near point: NSPoint) -> NSRect {
+        func distance(_ s: NSRect) -> CGFloat {
+            let dx = max(s.minX - point.x, 0, point.x - s.maxX), dy = max(s.minY - point.y, 0, point.y - s.maxY)
+            return dx * dx + dy * dy
+        }
+        guard let s = screens.min(by: { distance($0) < distance($1) }) else { return r }
+        var r = r
+        r.origin.x = max(s.minX, min(r.minX, s.maxX - r.width))
+        r.origin.y = max(s.minY, min(r.minY, s.maxY - r.height))
+        return r
     }
 
     func present() {
@@ -90,6 +120,53 @@ final class OverlayToolbarWindow: NSPanel {
     }
 }
 
+/// The dots at the left end of the floating capture bar: drag them to move the bar off what you want to capture.
+/// Always visible. It sits on the bar's own window, so dragging it never starts a selection.
+final class OverlayGrip: FluentView {
+    static let width: CGFloat = 18
+    private var grabbed: NSPoint?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        tooltipText = "Move"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.handle)
+        setAccessibilityLabel("Move the toolbar")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let w = window else { return }
+        FluentMenu.dismiss()
+        ToolTipController.shared.cancel(for: nil)
+        let m = NSEvent.mouseLocation
+        grabbed = NSPoint(x: m.x - w.frame.minX, y: m.y - w.frame.minY)
+        pressed = true
+        NSCursor.closedHand.set()
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let grabbed else { return }
+        (window as? OverlayToolbarWindow)?.drag(to: NSEvent.mouseLocation, grabbedAt: grabbed)
+        NSCursor.closedHand.set()
+    }
+    override func mouseUp(with event: NSEvent) {
+        grabbed = nil
+        pressed = false
+        NSCursor.openHand.set()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (hovered || pressed ? Fluent.textPrimary : Fluent.textSecondary).setFill()
+        for col in 0..<2 {
+            for row in 0..<4 {
+                NSBezierPath(ovalIn: NSRect(x: bounds.midX - 4 + CGFloat(col) * 5.5, y: bounds.midY - 9.75 + CGFloat(row) * 5.5, width: 2.5, height: 2.5)).fill()
+            }
+        }
+    }
+}
+
 final class OverlayToolbarView: NSView {
     override var isFlipped: Bool { true }
     private unowned let coordinator: CaptureCoordinator
@@ -102,8 +179,10 @@ final class OverlayToolbarView: NSView {
     let sep2 = FluentSeparator()
     let closeButton = FluentButton(style: .overlaySubtle, glyph: .close, tooltip: "Close (Esc)")
 
-    /// 329 x 48.
-    let preferredSize = NSSize(width: 329, height: Fluent.overlayToolbarHeight)
+    let grip = OverlayGrip()
+
+    /// 329 x 48, plus the grip.
+    let preferredSize = NSSize(width: 329 + OverlayGrip.width, height: Fluent.overlayToolbarHeight)
 
     init(coordinator: CaptureCoordinator) {
         self.coordinator = coordinator
@@ -111,7 +190,7 @@ final class OverlayToolbarView: NSView {
         toggle.overlayStyle = true
         toggle.segmentWidth = 37
         areaButton.showsChevron = true
-        [toggle, areaButton, markupButton, sep1, pickerButton, ocrButton, sep2, closeButton].forEach(addSubview)
+        [grip, toggle, areaButton, markupButton, sep1, pickerButton, ocrButton, sep2, closeButton].forEach(addSubview)
         toggle.onChange = { [weak coordinator] k in
             // While Text Extractor owns the bar, the camera / video buttons go back to a snip or recording.
             if coordinator?.extractorMode == true { TextExtractorController.shared.switchToSnip(k) } else { coordinator?.setKind(k) }
@@ -135,6 +214,8 @@ final class OverlayToolbarView: NSView {
 
     private func layoutItems() {
         let y: CGFloat = 8, h: CGFloat = 32
+        defer { subviews.filter { $0 !== grip }.forEach { $0.frame.origin.x += OverlayGrip.width } }
+        grip.frame = NSRect(x: 4, y: y, width: OverlayGrip.width, height: h)
         toggle.frame = NSRect(x: 9, y: y, width: 74, height: h)
         areaButton.frame = NSRect(x: 92, y: y, width: 50, height: h)
         markupButton.frame = NSRect(x: 150, y: y, width: 36, height: h)

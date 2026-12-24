@@ -18,7 +18,8 @@ Window {
     property bool placed: false
     readonly property bool shot: engine ? engine.screenshot !== "" : false
     readonly property var cfg: ctl ? ctl.cfg : ({})
-    title: "SnipBoard"
+    // The version shows while Settings does (Mac: showSettings / closeSettings).
+    title: page === "settings" && engine ? "SnipBoard " + engine.version : "SnipBoard"
     flags: Qt.Window
     color: ft.windowBg
     visible: false

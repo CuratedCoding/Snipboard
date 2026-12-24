@@ -151,11 +151,16 @@ enum ClipTileMetrics {
         case .text, .richText, .url:
             let w = contentWidth(tileWidth: tileWidth, selectMode: selectMode)
             let lines = min(maxLines, lineCount(item, width: w))
-            return max(minHeight, pad + CGFloat(lines) * lineHeight + pad + 14)
+            return max(hasPicture(item) ? imageHeight : minHeight, pad + CGFloat(lines) * lineHeight + pad + 14)
         }
     }
 
+    /// Rich text with a picture in it: the picture is shown small beside the text.
+    static func hasPicture(_ item: ClipItem) -> Bool { item.kind == .richText && item.pixelWidth != nil }
+    static let pictureWidth: CGFloat = 76
+
     private static func lineCount(_ item: ClipItem, width: CGFloat) -> Int {
+        let width = hasPicture(item) ? width - pictureWidth : width
         let h = (displayText(item) as NSString).boundingRect(with: NSSize(width: width, height: 10_000), options: [.usesLineFragmentOrigin],
                                                              attributes: [.font: font, .paragraphStyle: paragraph()]).height
         return max(1, Int(ceil(h / lineHeight - 0.05)))
@@ -396,10 +401,24 @@ final class ClipTileView: NSView {
         }
     }
 
-    private func drawPreviewText(x: CGFloat, w: CGFloat) {
+    private func drawPreviewText(x: CGFloat, w full: CGFloat) {
         let m = ClipTileMetrics.self
-        let s = m.displayText(item)
+        var w = full
+        if m.hasPicture(item), let img = ClipStore.shared.thumbnail(of: item) {
+            w -= m.pictureWidth
+            let k = min(m.pictureWidth / max(1, img.size.width), (bounds.height - 20) / max(1, img.size.height))
+            let size = NSSize(width: round(img.size.width * k), height: round(img.size.height * k))
+            let r = NSRect(x: x + full - size.width, y: round((bounds.height - size.height) / 2), width: size.width, height: size.height)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).addClip()
+            img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+            NSGraphicsContext.restoreGraphicsState()
+            w -= 8
+        }
+        let styled = ClipStore.shared.styledText(of: item)
+        let s = styled.map { String($0.string.prefix(400)) } ?? m.displayText(item)
         let a = NSMutableAttributedString(string: s, attributes: [.font: m.font, .foregroundColor: theme.text, .paragraphStyle: m.paragraph()])
+        if let styled { addLook(of: styled, to: a) }
         let lower = s.lowercased() as NSString
         for term in highlightTerms where !term.isEmpty {
             var range = NSRange(location: 0, length: lower.length)
@@ -414,6 +433,42 @@ final class ClipTileView: NSView {
         let maxH = CGFloat(m.maxLines) * m.lineHeight
         a.draw(with: NSRect(x: x, y: m.pad, width: w, height: maxH), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
+
+    /// The look the AI's tools gave the text, at the tile's own text size.
+    private func addLook(of styled: NSAttributedString, to a: NSMutableAttributedString) {
+        let fm = NSFontManager.shared
+        styled.enumerateAttributes(in: NSRange(location: 0, length: min(styled.length, a.length))) { look, r, _ in
+            if let f = look[.font] as? NSFont {
+                let traits = fm.traits(of: f).intersection([.boldFontMask, .italicFontMask])
+                // Text that was only made bold keeps the tile's font.
+                let font = f.familyName == TileEditor.plainFont.familyName ? fm.convert(ClipTileMetrics.font, toHaveTrait: traits) : fm.convert(f, toSize: ClipTileMetrics.font.pointSize)
+                a.addAttribute(.font, value: font, range: r)
+            }
+            for k in [NSAttributedString.Key.underlineStyle, .strikethroughStyle, .obliqueness] { if let v = look[k] { a.addAttribute(k, value: v, range: r) } }
+            if let c = (look[.backgroundColor] as? NSColor)?.usingColorSpace(.sRGB) {
+                a.addAttribute(.backgroundColor, value: c, range: r)
+                a.addAttribute(.foregroundColor, value: light(c) ? NSColor.black : NSColor.white, range: r)
+            }
+            // A colour that's hard to read on this tile is shown lighter (or darker); black and white follow the theme.
+            if let c = (look[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) {
+                if look[.backgroundColor] != nil { a.addAttribute(.foregroundColor, value: c, range: r) }
+                else if let shown = readable(c) { a.addAttribute(.foregroundColor, value: shown, range: r) }
+            }
+            if look[.link] != nil { a.addAttribute(.foregroundColor, value: theme.accent, range: r) }
+            if let p = look[.paragraphStyle] as? NSParagraphStyle, p.alignment == .center || p.alignment == .right {
+                let q = ClipTileMetrics.paragraph(); q.alignment = p.alignment
+                a.addAttribute(.paragraphStyle, value: q, range: r)
+            }
+        }
+    }
+    private func brightness(_ c: NSColor) -> CGFloat { 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent }
+    private func readable(_ c: NSColor) -> NSColor? {
+        let far = { (c: NSColor) in abs(self.brightness(c) - (self.theme.dark ? 0.17 : 1)) > (self.theme.dark ? 0.33 : 0.25) }
+        if far(c) { return c }
+        guard max(c.redComponent, c.greenComponent, c.blueComponent) - min(c.redComponent, c.greenComponent, c.blueComponent) > 0.2 else { return nil }
+        return stride(from: 0.1, through: 0.8, by: 0.1).lazy.compactMap { c.blended(withFraction: $0, of: self.theme.dark ? .white : .black) }.first(where: far)
+    }
+    private func light(_ c: NSColor) -> Bool { brightness(c) > 0.55 }
 
     private func drawImage(x: CGFloat, maxW: CGFloat) {
         let h = bounds.height - 16

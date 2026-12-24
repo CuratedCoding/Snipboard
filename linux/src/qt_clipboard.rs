@@ -157,6 +157,18 @@ pub mod ffi {
         fn kde_set_keys(action: &KdeShortcut, keys: &[i32]) -> bool;
     }
 
+    // The AI box's formatted text and pictures (cpp/format_helper.cpp).
+    unsafe extern "C++" {
+        include!("snipboard/cpp/format_helper.h");
+        fn font_families() -> Vec<String>;
+        /// The text and look of a web page piece, as JSON (read by format::Rich::from_json).
+        fn html_runs(html: &str) -> String;
+        /// A picture as PNG, at most `max_pixels` a side, on white when `flat`.
+        fn picture_png(data: &[u8], max_pixels: u32, flat: bool, out: &mut ReadBuf) -> ImageSize;
+        /// An SVG drawing on white, `side` pixels square; false when it can't be drawn or is empty.
+        fn draw_svg(svg: &str, side: u32, out: &mut ReadBuf) -> bool;
+    }
+
     // AI requests and keys (cpp/ai_helper.cpp).
     unsafe extern "C++" {
         include!("snipboard/cpp/ai_helper.h");
@@ -189,4 +201,12 @@ pub fn take_png(f: impl FnOnce(&mut ReadBuf) -> bool) -> Option<Vec<u8>> {
         return None;
     }
     buf.entries.pop().map(|e| e.data)
+}
+
+/// A picture as PNG, at most `max_pixels` a side: its bytes and size.
+pub fn png_of(data: &[u8], max_pixels: u32, flat: bool) -> Option<(Vec<u8>, u32, u32)> {
+    let mut buf = ReadBuf::default();
+    let s = ffi::picture_png(data, max_pixels, flat, &mut buf);
+    let png = buf.entries.pop()?.data;
+    s.ok.then_some((png, s.width, s.height))
 }

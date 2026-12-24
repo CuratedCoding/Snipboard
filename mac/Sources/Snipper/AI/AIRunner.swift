@@ -1,4 +1,5 @@
 #if arch(x86_64) || MODEL_AI
+import AppKit
 import Foundation
 import Security
 
@@ -192,7 +193,7 @@ final class AIDownload: NSObject, URLSessionDataDelegate {
 enum AIRunner {
     enum Phase: String { case connecting, loading, thinking, writing }
     struct Progress { var phase: Phase; var preview = ""; var model = "" }
-    struct Answer { var text: String; var note = ""; var model = "" }
+    struct Answer { var text: String; var note = ""; var model = ""; var calls: [TileTools.Call] = [] }
     typealias Report = (Progress) -> Void
 
     /// What a server has refused since SnipBoard started, by address and model; later requests leave those out.
@@ -211,9 +212,20 @@ enum AIRunner {
     }
 
     /// Applies `instruction` to `text` with the first model in `chain` that can be used.
-    static func transform(chain: [AIProfile], instruction: String, text: String, temperature: Double, key: String? = nil, report: @escaping Report) async throws -> Answer {
-        let (p, k, skipped) = try await firstReady(chain, characters: text.count, key: key, report: report)
-        let r = try await ask(p, key: k, instruction: instruction, text: text, temperature: temperature, report: report)
+    /// `picture`: the tile is a picture, and `text` is what was read from it (it may be empty). The built-in model that
+    /// can see gets the picture itself; the others get the text.
+    static func transform(chain: [AIProfile], instruction: String, text: String, temperature: Double, picture: CGImage? = nil, key: String? = nil, report: @escaping Report) async throws -> Answer {
+        // The main model if it can see; or, for a picture without text, the first backup that can.
+        let seer = picture == nil ? nil : (text.isEmpty ? chain : Array(chain.prefix(1))).first { $0.isBuiltin && BuiltinModel.eyes($0.model) != nil }
+        let sees = seer != nil
+        if picture != nil, text.isEmpty, !sees { throw AIFailure("No text was found in this picture. To ask about what it shows, use the built-in model Qwen3.5 0.8B (Settings).") }
+        let (p, k, skipped) = try await firstReady(seer.map { [$0] } ?? chain, characters: sees ? 0 : text.count, extra: sees ? 1400 : 0, sees: sees, key: key, report: report)
+        let r: Reply
+        if sees, let png = picture.flatMap(Self.smallPNG) {
+            r = try await ask(p, key: k, instruction: instruction, text: "", temperature: AIRules.exact, system: AIRules.pictureInstructions, user: "INSTRUCTION: \(instruction)", picture: png, report: report)
+        } else {
+            r = try await ask(p, key: k, instruction: instruction, text: text, temperature: temperature, system: picture == nil ? nil : AIRules.pictureTextInstructions, report: report)
+        }
         if r.answer.isEmpty {
             throw AIFailure(r.thinkingChars > 0 ? "The model only thought and gave no answer. Try again, or set Thinking to Off in the model's setup (Settings)."
                 : r.cutOff ? "The answer reached the length limit before any text came." : "The model returned nothing. Try rewording the request.")
@@ -222,6 +234,85 @@ enum AIRunner {
         if let s = skipped.first { notes.insert("\u{201C}\(s)\u{201D} couldn't be used, so \u{201C}\(p.name)\u{201D} answered.", at: 0) }
         return Answer(text: r.answer, note: notes.joined(separator: " "), model: p.name)
     }
+
+    /// A request about the look of the text: the model calls the writing tools and SnipBoard carries them out. A model
+    /// that can't use tools (or answers with text anyway) rewrites the text as usual, and the note says so.
+    @MainActor
+    static func format(chain: [AIProfile], instruction: String, editor: TileEditor, text: String, temperature: Double, key: String? = nil, report: @escaping Report) async throws -> Answer {
+        if let calls = editor.applyPlainly(), editor.drawings.isEmpty {
+            if editor.done.isEmpty { throw AIFailure(editor.notes.isEmpty ? "Nothing changed. Try rewording the request." : editor.notes.joined(separator: " ")) }
+            return Answer(text: editor.plainWords, note: editor.notes.joined(separator: " "), calls: calls)
+        }
+        // A new picture needs the picture server, not the model.
+        if let subject = editor.drawings.first, AIStore.shared.config.pictures != nil || chain.allSatisfy(\.isBuiltin) {
+            guard let server = AIStore.shared.config.pictures else { throw AIFailure(noPictures) }
+            report(Progress(phase: .writing, preview: "Making \(TileDrawing.describe(subject))\u{2026}"))
+            editor.add(picture: try await server.draw(subject, key: try server.key))
+            return Answer(text: editor.plainWords)
+        }
+        if let two = editor.rewriteThenLook {
+            let r = try await transform(chain: chain, instruction: two.rewrite, text: text, temperature: temperature, key: key, report: report)
+            editor.replaceWords(r.text)
+            let calls = editor.applyPlainly(two.look) ?? []
+            return Answer(text: editor.plainWords, note: ([r.note] + editor.notes).filter { !$0.isEmpty }.joined(separator: " "), model: r.model, calls: calls)
+        }
+        editor.startAgain()
+        let able = chain.filter { !$0.isBuiltin || BuiltinModel.entry($0.model)?.formats != false }
+        guard !able.isEmpty else { throw AIFailure("\u{201C}\(chain[0].name)\u{201D} can only do plainly worded changes, such as \u{201C}make it bold\u{201D} or \u{201C}underline Saturday\u{201D}. For this one, use Qwen3 1.7B or a model on a server (Settings).") }
+        // The list of tools is about 1,100 tokens.
+        let (p, k, skipped) = try await firstReady(able, characters: text.count, extra: 1200, key: key, report: report)
+        var notes = skipped.first.map { ["\u{201C}\($0)\u{201D} couldn't be used, so \u{201C}\(p.name)\u{201D} answered."] } ?? []
+        let id = "\(p.endpoint) \(p.model)"
+        if !withoutTools.contains(id) {
+            do {
+                let r = try await ask(p, key: k, instruction: instruction, text: text, temperature: min(temperature, AIRules.exact), tools: true, report: report)
+                notes += r.notes
+                if !r.calls.isEmpty {
+                    editor.apply(r.calls)
+                    for subject in editor.drawings {
+                        if let server = AIStore.shared.config.pictures {
+                            report(Progress(phase: .writing, preview: "Making \(TileDrawing.describe(subject))\u{2026}", model: p.name))
+                            do { editor.add(picture: try await server.draw(subject, key: try server.key)) }
+                            catch let e as AIFailure { editor.addNote(e.message) }
+                        } else if p.isBuiltin {     // tested 2026-12-18: neither built-in model can draw
+                            editor.addNote(noPictures)
+                        } else {
+                            let d = try await ask(p, key: k, instruction: "", text: "", temperature: temperature, system: TileDrawing.instructions, user: TileDrawing.request(subject), report: report)
+                            if let img = TileDrawing.image(from: d.answer) { editor.add(picture: img) }
+                            else { editor.addNote("\u{201C}\(p.name)\u{201D} couldn't make \(TileDrawing.describe(subject)). Try something simpler, or add a picture server in Settings.") }
+                        }
+                    }
+                    notes += editor.notes
+                    if editor.done.isEmpty { throw AIFailure(notes.isEmpty ? "The model didn't change anything. Try rewording the request." : notes.joined(separator: " ")) }
+                    return Answer(text: editor.plainWords, note: notes.joined(separator: " "), model: p.name, calls: r.calls)
+                }
+                guard !r.answer.isEmpty else { throw AIFailure("The model returned nothing. Try rewording the request.") }
+                editor.replaceWords(r.answer)
+                notes.append("The model wrote text instead of using the formatting tools, so check the words.")
+                return Answer(text: r.answer, note: notes.joined(separator: " "), model: p.name)
+            } catch is NoTools { withoutTools.insert(id) }
+        }
+        let r = try await ask(p, key: k, instruction: instruction, text: text, temperature: temperature, report: report)
+        guard !r.answer.isEmpty else { throw AIFailure("The model returned nothing. Try rewording the request.") }
+        editor.replaceWords(r.answer)
+        notes.append("\u{201C}\(p.name)\u{201D} can't use formatting tools, so only the words could change.")
+        return Answer(text: r.answer, note: notes.joined(separator: " "), model: p.name)
+    }
+
+    /// The picture as the model gets it: at most 1,000 points a side (more only takes longer).
+    private static func smallPNG(_ img: CGImage) -> Data? {
+        let k = min(1, 1000 / CGFloat(max(img.width, img.height))), w = max(1, Int(CGFloat(img.width) * k)), h = max(1, Int(CGFloat(img.height) * k))
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.interpolationQuality = .high
+        c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return c.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+
+    /// The server or model refused the list of tools.
+    private static let noPictures = "The built-in models can't draw. Add a picture server in Settings to make new pictures."
+    private struct NoTools: Error {}
+    private static var withoutTools: Set<String> = []
 
     /// The Test button: a real rewrite with this model, and whether its thinking switch works. Returns the verdict.
     static func test(_ profile: AIProfile, key: String?, report: @escaping Report) async throws -> String {
@@ -262,14 +353,14 @@ enum AIRunner {
 
     // MARK: Finding a model that can be used
 
-    private static func firstReady(_ chain: [AIProfile], characters: Int, key: String?, report: Report) async throws -> (AIProfile, String, [String]) {
+    private static func firstReady(_ chain: [AIProfile], characters: Int, extra: Int = 0, sees: Bool = false, key: String?, report: Report) async throws -> (AIProfile, String, [String]) {
         var skipped: [(name: String, why: String)] = []
         for var p in chain {
             try Task.checkCancellation()
             report(Progress(phase: .connecting, model: p.name))
             do {
                 if p.isBuiltin {
-                    let k = try await startBuiltin(&p, characters: characters, report: report)
+                    let k = try await startBuiltin(&p, characters: characters, extra: extra, sees: sees, report: report)
                     return (p, k, skipped.map(\.name))
                 }
                 var k = key ?? ""
@@ -294,7 +385,7 @@ enum AIRunner {
     }
 
     /// Starts the helper program (or reuses it) and waits until it's ready. Returns its key.
-    private static func startBuiltin(_ p: inout AIProfile, characters: Int, report: Report) async throws -> String {
+    private static func startBuiltin(_ p: inout AIProfile, characters: Int, extra: Int, sees: Bool, report: Report) async throws -> String {
         if characters > BuiltinModel.maxCharacters {
             throw AIFailure("The text is too long for it: the built-in model takes up to 4,000 characters (about a page). Use a model on a server for long texts, or copy part of the text.")
         }
@@ -305,7 +396,7 @@ enum AIRunner {
             }
             throw AIFailure(BuiltinModel.entry(p.model) == nil ? "Its model file isn't there any more. Choose it again in Settings." : "Its model isn't downloaded yet. Download it in Settings.")
         }
-        let (port, key) = try BuiltinServer.shared.ensure(file, context: BuiltinModel.context(for: characters))
+        let (port, key) = try BuiltinServer.shared.ensure(file, context: BuiltinModel.context(for: characters, extra: extra), eyes: sees ? BuiltinModel.eyes(p.model) : nil)
         p.endpoint = "http://127.0.0.1:\(port)/v1"
         let started = Date()
         while true {
@@ -327,16 +418,18 @@ enum AIRunner {
         var answer = "", thinkingChars = 0, cutOff = false, switchRefused = false
         var thoughtSeconds = 0.0, totalSeconds = 0.0
         var notes: [String] = []
+        var calls: [TileTools.Call] = []
     }
 
     /// Sends the request and reads the answer. `untilClear`: stop once it shows whether the model thinks first.
-    private static func ask(_ p: AIProfile, key: String, instruction: String, text: String, temperature: Double, untilClear: Bool = false, report: Report) async throws -> Reply {
+    private static func ask(_ p: AIProfile, key: String, instruction: String, text: String, temperature: Double, untilClear: Bool = false, tools: Bool = false,
+                            system: String? = nil, user: String? = nil, picture: Data? = nil, report: Report) async throws -> Reply {
         let id = "\(p.endpoint) \(p.model)"
         var retried = false
         while true {
             let no = refused[id] ?? (false, false)
             let sampling = AIRules.Sampling(temperature: no.sampling ? nil : AIRules.clampTemperature(temperature), sendSwitch: !no.thinking)
-            let (address, body) = AIRules.transformRequest(p, key: key, instruction: instruction, text: text, sampling: sampling)
+            let (address, body) = AIRules.transformRequest(p, key: key, instruction: instruction, text: text, sampling: sampling, tools: tools, system: system, user: user, picture: picture)
             guard let url = URL(string: address) else { throw AIFailure("The address of \u{201C}\(p.name)\u{201D} isn't valid.") }
             var request = AIRules.authorized(url, key: key)
             request.httpMethod = "POST"
@@ -376,6 +469,9 @@ enum AIRunner {
             try Task.checkCancellation()
             reader.finish()
 
+            if tools, status == 400 || status == 404 || status == 422 || status == 500 || status == 501,
+               (reader.error ?? reader.other).range(of: #"\btools?\b|tool_choice|function call"#, options: [.regularExpression, .caseInsensitive]) != nil { throw NoTools() }
+
             // A "bad request" naming the thinking switch or the sampling settings: try once more without them, and
             // leave them out for this model from now on.
             if status == 400, !retried {
@@ -401,6 +497,7 @@ enum AIRunner {
 
             var r = Reply()
             r.answer = AIRules.clean(reader.content)
+            r.calls = reader.calls
             if p.isBuiltin { r.answer = BuiltinModel.trimLineEnds(r.answer) }
             r.thinkingChars = reader.thinkingChars
             r.cutOff = reader.cutOff

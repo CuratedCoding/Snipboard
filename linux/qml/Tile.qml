@@ -21,6 +21,8 @@ Item {
     required property string fileIcon
     required property bool canPlain
     required property bool offersPlain
+    required property string lookLight      // the text in its look, for tiles the AI box formatted ("" = none)
+    required property string lookDark
 
     readonly property bool selectMode: panel.selectMode
     readonly property bool focused: panel.focusedId === itemId
@@ -32,11 +34,16 @@ Item {
     property bool dragging: false
     readonly property real leftX: 12 + (selectMode ? 34 : 0)
     readonly property real contentW: Math.max(40, width - 12 - 44 - (selectMode ? 34 : 0))
-    readonly property int lines: Math.min(3, Math.max(1, previewText.lineCount))
     readonly property var terms: panel.highlightTerms
+    readonly property bool hasLook: lookLight !== "" && terms.length === 0
+    // (Qt doesn't count the lines of formatted text.)
+    readonly property int allLines: hasLook ? Math.ceil(previewText.implicitHeight / 18 - 0.3) : previewText.lineCount
+    readonly property int lines: Math.min(3, Math.max(1, allLines))
+    // A picture on a text tile sits at its right.
+    readonly property bool hasPicture: thumb !== "" && kind !== "image" && kind !== "files"
 
     width: ListView.view ? ListView.view.width : 340
-    height: kind === "image" ? 92 : kind === "files" ? (fileCount > 1 ? 84 : 72) : Math.max(72, 12 + lines * 18 + 12 + 14)
+    height: kind === "image" ? 92 : kind === "files" ? (fileCount > 1 ? 84 : 72) : Math.max(72, 12 + lines * 18 + 12 + 14, hasPicture ? sidePicture.height + 16 : 0)
     z: dragging ? 10 : 0
     Accessible.role: Accessible.Button
     Accessible.name: (pinned ? "Pinned. " : "") + label
@@ -44,7 +51,7 @@ Item {
     HoverHandler { id: hover }
 
     // The mouse rests on a tile that only shows the start of its text: all of it beside the panel.
-    readonly property bool hasMoreText: previewText.visible && (previewText.truncated || previewText.lineCount > 3)
+    readonly property bool hasMoreText: previewText.visible && (previewText.truncated || t.allLines > 3)
     readonly property bool wantsFullText: hovered && hasMoreText && !dragging && !panel.menuOpen
     onWantsFullTextChanged: panel.fullText(t, wantsFullText)
     Component.onDestruction: if (panel) panel.fullText(t, false)
@@ -120,11 +127,11 @@ Item {
         visible: t.kind !== "image" && t.kind !== "files"
         x: t.leftX
         y: 12
-        width: t.contentW
-        height: t.terms.length ? t.lines * 18 : implicitHeight
-        clip: t.terms.length > 0
-        text: t.terms.length ? panel.highlighted(t.display) : t.display
-        textFormat: t.terms.length ? Text.RichText : Text.PlainText
+        width: t.contentW - (t.hasPicture ? sidePicture.width + 8 : 0)
+        height: t.terms.length || t.hasLook ? t.lines * 18 : implicitHeight
+        clip: t.terms.length > 0 || t.hasLook
+        text: t.terms.length ? panel.highlighted(t.display) : t.hasLook ? (theme.dark ? t.lookDark : t.lookLight) : t.display
+        textFormat: t.terms.length || t.hasLook ? Text.RichText : Text.PlainText
         wrapMode: Text.Wrap
         maximumLineCount: 3
         elide: Text.ElideRight
@@ -133,6 +140,41 @@ Item {
         color: theme.text
         font.family: theme.fontFamily
         font.pointSize: theme.pt(13.5)
+    }
+
+    // The picture on a tile the AI box put one on.
+    Item {
+        id: sidePicture
+        visible: t.hasPicture
+        width: 76
+        height: Math.min(76, Math.round(76 / Math.max(0.3, t.aspect)))
+        x: t.leftX + t.contentW - width
+        y: Math.round((t.height - height) / 2)
+        Image {
+            id: sideImage
+            anchors.fill: parent
+            source: t.hasPicture ? t.thumb : ""
+            fillMode: Image.PreserveAspectFit
+            visible: false
+            smooth: true
+            mipmap: true
+            asynchronous: true
+        }
+        Rectangle {
+            id: sideMask
+            anchors.fill: parent
+            radius: 4
+            visible: false
+            layer.enabled: true
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: sideImage
+            maskEnabled: true
+            maskSource: sideMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
     }
 
     // Image thumbnail with rounded corners.

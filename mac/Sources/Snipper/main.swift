@@ -78,6 +78,31 @@ if args.contains("--clipboard-selftest") {
     exit(ClipSelfTest.run() ? 0 : 1)
 }
 
+#if !(arch(x86_64) || MODEL_AI)
+// --format <instruction> < text: the AI's writing tools with Apple's model; prints the calls and the result as JSON.
+if let request = argValue("--format") {
+    let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .newlines)
+    Task { @MainActor in
+        let ed = TileEditor(text: text, request: request), t = Date()
+        do {
+            if args.contains("--plain") {       // what SnipBoard understands without a model
+                let calls = ed.applyPlainly()
+                ed.printResult(calls: calls, note: calls == nil ? "needs a model" : ed.notes.joined(separator: " "), seconds: Date().timeIntervalSince(t))
+            } else if ed.isForTools {
+                let calls = try await ClipWriter.format(request: request, on: text, editor: ed)
+                ed.printResult(calls: calls, note: ed.notes.joined(separator: " "), seconds: Date().timeIntervalSince(t))
+            } else {
+                ed.replaceWords(try await ClipWriter.run(request: request, on: text))
+                ed.printResult(calls: nil, note: "", seconds: Date().timeIntervalSince(t))
+            }
+            if let dir = argValue("--save"), let d = ed.snapshot().data(.rtfd) ?? ed.snapshot().data(.rtf) { try d.write(to: URL(fileURLWithPath: dir)) }
+            exit(0)
+        } catch { print("{\"error\": \"\(ClipWriter.message(for: error))\"}"); exit(1) }
+    }
+    RunLoop.main.run()
+}
+#endif
+
 // --scroll-selftest: scrolling-capture joining checks on made-up pages.
 if args.contains("--scroll-selftest") {
     exit(ScrollSelfTest.run() ? 0 : 1)

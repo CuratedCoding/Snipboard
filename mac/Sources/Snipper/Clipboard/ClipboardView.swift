@@ -37,6 +37,7 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
 
     private let searchBox = ClipSearchBox()
     private let writeBox = ClipWriteBox()
+    var isWriting: Bool { writeBox.busy }
     private(set) var writeActive = false
     private var writeSourceID: UUID?
     private var writeTask: Task<Void, Never>?
@@ -186,7 +187,7 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         // Emoji & Symbols types into the app you were in, which needs Accessibility: greyed out until it's allowed.
         emojiButton.isEnabled = ClipPaster.canPostKeystrokes
         emojiButton.tooltip = ClipPaster.canPostKeystrokes ? "Emoji & Symbols"
-            : "Emoji & Symbols needs \(AppInfo.name) turned on in System Settings › Privacy & Security › Accessibility."
+            : Permissions.needs(.accessibility)
         // Greyed out where macOS can't run it, with the reason on hover (no pop-up when clicked).
         let playground = ClipNative.imagePlaygroundAvailable
         imageButton.isEnabled = playground
@@ -559,7 +560,34 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
 
     private func toggleWrite() { if writeActive { closeWrite() } else { openWrite(source: nil) } }
 
-    private static func isWritable(_ it: ClipItem) -> Bool { it.hasPlainText && it.kind != .files && it.kind != .image }
+    /// Pictures count too: the AI works on the text that's read from them.
+    private static func isWritable(_ it: ClipItem) -> Bool { it.kind == .image || (it.hasPlainText && it.kind != .files) }
+
+    /// The text of a tile; for a picture, the text in it (read on this Mac, as Text Extractor does).
+    private func sourceText(of item: ClipItem) async -> String? {
+        guard item.kind == .image else { return store.plainText(of: item) }
+        guard let img = store.image(of: item) else { return nil }
+        let lines = (try? await OCREngine.recognize(img, technical: false, sourceScale: 2)) ?? []
+        return OCREngine.format(lines, mode: .region, technical: false)
+    }
+    private static func noText(_ item: ClipItem) -> String { item.kind == .image ? "No text was found in this picture." : "Select a text or picture tile to work on." }
+
+    /// The result as a new tile at the top of history. The clipboard itself isn't changed, and the selection stays on
+    /// the original tile, so pressing Enter again retries the same text.
+    private func addResult(_ editor: TileEditor) {
+        guard let added = store.add(editor.snapshot(), sourceApp: Bundle.main.bundleIdentifier) else { return }
+        writeResultID = added.id
+        scroll.contentView.scroll(to: .zero)
+        list.layoutVisible()
+    }
+
+    private func editor(for item: ClipItem, text: String, request: String) -> TileEditor {
+        TileEditor(text: text, rich: store.snapshot(of: item).rich, request: request) { [store] in
+            // The newest picture, or the tile's own.
+            (item.kind == .image ? item : store.items.filter { $0.kind == .image }.max { $0.created < $1.created })
+                .flatMap { store.image(of: $0) }.map { NSImage(cgImage: $0, size: NSSize(width: CGFloat($0.width) / 2, height: CGFloat($0.height) / 2)) }
+        }
+    }
 
     /// Opens the Write box. It always works on the selected tile (`source` selects that tile first).
     func openWrite(source: ClipItem?) {
@@ -620,9 +648,9 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         writeSourceID = usable?.id
         list.writeSourceID = usable?.id
         list.refreshTiles()
-        writeBox.status = item != nil && usable == nil ? "The selected tile has no text. Select a text tile." : ClipWriter.unavailableReason
+        writeBox.status = item != nil && usable == nil ? "The selected tile has no text. Select a text or picture tile." : ClipWriter.unavailableReason
         writeBox.sourcePreview = usable.map { p in
-            let flat = p.preview.replacingOccurrences(of: "\n", with: " ")
+            let flat = p.kind == .image ? "the text in this picture" : p.preview.replacingOccurrences(of: "\n", with: " ")
             return flat.count > 48 ? String(flat.prefix(48)) + "\u{2026}" : flat
         }
     }
@@ -631,35 +659,46 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         let request = writeBox.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !writeBox.busy else { return }
         guard !request.isEmpty else { NSSound.beep(); return }
-        guard let id = writeSourceID, let item = store.item(id), let text = store.plainText(of: item), !text.isEmpty else {
-            NSSound.beep(); writeBox.status = "Select a text tile to work on."; return
+        guard let id = writeSourceID, let item = store.item(id) else {
+            NSSound.beep(); writeBox.status = "Select a text or picture tile to work on."; return
         }
         if let why = ClipWriter.unavailableReason { NSSound.beep(); writeBox.status = why; return }
         #if arch(x86_64) || MODEL_AI
-        writeWithModel(request, on: text)
+        writeWithModel(request, on: item)
         #else
         writeBox.status = nil
         writeBox.busy = true
-        DebugLog.write("ai: request \"\(request)\" on tile \(id): \"\(text.prefix(200))\"")
         writeTask = Task { @MainActor [weak self] in
             do {
-                let result = try await ClipWriter.run(request: request, on: text)
                 guard let self else { return }
-                self.writeBox.busy = false
-                DebugLog.write("ai: result \"\(result.prefix(200))\"")
-                guard !result.isEmpty else { self.writeBox.status = "The model returned nothing. Try rewording the request."; return }
-                // A new tile at the top of history; the clipboard itself isn't changed.
-                let snap = ClipSnapshot(items: [[.init(type: .string, data: Data(result.utf8))]])
-                if let added = self.store.add(snap, sourceApp: Bundle.main.bundleIdentifier) {
-                    // The selection stays on the original tile, so pressing Enter again retries the same text.
-                    self.writeResultID = added.id
-                    self.scroll.contentView.scroll(to: .zero)
-                    self.list.layoutVisible()
+                guard let text = await self.sourceText(of: item), !text.isEmpty else {
+                    self.writeBox.busy = false
+                    NSSound.beep(); self.writeBox.status = Self.noText(item); return
                 }
-                self.writeBox.status = nil
+                DebugLog.write("ai: request \"\(request)\" on tile \(id): \"\(text.prefix(200))\"")
+                let editor = self.editor(for: item, text: text, request: request)
+                if editor.isForTools {
+                    let calls = try await ClipWriter.format(request: request, on: text, editor: editor)
+                    DebugLog.write("ai: tools \(calls.map { "\($0.name) \($0.args)" })")
+                } else {
+                    let result = try await ClipWriter.run(request: request, on: text, picture: item.kind == .image)
+                    DebugLog.write("ai: result \"\(result.prefix(200))\"")
+                    guard !result.isEmpty else { self.writeBox.busy = false; self.writeBox.status = "The model returned nothing. Try rewording the request."; return }
+                    editor.replaceWords(result)
+                }
+                self.writeBox.busy = false
+                if !editor.done.isEmpty { self.addResult(editor) }
+                self.writeBox.status = editor.notes.isEmpty ? nil : editor.notes.joined(separator: " ")
                 // Leave the request in place, selected, so it can be tweaked and tried again.
                 self.window?.makeFirstResponder(self.writeBox.field)
                 self.writeBox.field.currentEditor()?.selectAll(nil)
+                if let subject = editor.drawings.first, ClipNative.imagePlaygroundAvailable {
+                    ClipNative.showImagePlayground(idea: subject) { [weak self] url in
+                        guard let url, let img = NSImage(contentsOf: url) else { return }
+                        editor.add(picture: img)
+                        self?.addResult(editor)
+                    }
+                }
             } catch {
                 guard let self else { return }
                 self.writeBox.busy = false
@@ -706,10 +745,10 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
 
     private func runAction(_ a: AIAction) {
         guard !writeBox.busy else { return }
-        guard let id = writeSourceID, let item = store.item(id), let text = store.plainText(of: item), !text.isEmpty else {
-            NSSound.beep(); writeBox.status = "Select a text tile to work on."; return
+        guard let id = writeSourceID, let item = store.item(id) else {
+            NSSound.beep(); writeBox.status = "Select a text or picture tile to work on."; return
         }
-        writeWithModel(a.prompt, on: text, profile: a.model, temperature: a.temperature)
+        writeWithModel(a.prompt, on: item, profile: a.model, temperature: a.temperature)
     }
 
     private func stopWrite() {
@@ -721,7 +760,7 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         if writeActive { window?.makeFirstResponder(writeBox.field) }
     }
 
-    private func writeWithModel(_ request: String, on text: String, profile: String = "", temperature: Double = AIRules.balanced) {
+    private func writeWithModel(_ request: String, on item: ClipItem, profile: String = "", temperature: Double = AIRules.balanced) {
         let c = AIStore.shared.config
         let chain = c.chain(c.profile(profile) != nil ? profile : writeProfile?.id ?? "")
         writeBox.status = nil
@@ -730,10 +769,11 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         writeBox.busy = true
         let started = Date()
         var latest = AIRunner.Progress(phase: .connecting)
+        var reading = item.kind == .image
         func show(_ box: ClipWriteBox) {
             let what: String
             switch latest.phase {
-            case .connecting: what = "Connecting\u{2026}"
+            case .connecting: what = reading ? "Reading the picture\u{2026}" : "Connecting\u{2026}"
             case .loading: what = "Loading the model\u{2026}"
             case .thinking: what = "Thinking\u{2026}"
             case .writing: what = "Writing\u{2026}"
@@ -748,20 +788,27 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         writeTask = Task { @MainActor [weak self] in
             defer { clock.invalidate() }
             do {
-                let r = try await AIRunner.transform(chain: chain, instruction: request, text: text, temperature: temperature) { p in
+                let text = await self?.sourceText(of: item) ?? ""
+                reading = false
+                guard let editor = self?.editor(for: item, text: text, request: request) else { return }
+                let tools = editor.isForTools
+                // A picture without text can still be shown to a model that sees.
+                guard !text.isEmpty || (item.kind == .image && !tools) else { throw AIFailure(Self.noText(item)) }
+                let report: AIRunner.Report = { p in
                     latest = p
                     if let self, self.writeBox.busy { show(self.writeBox) }
                 }
+                let r: AIRunner.Answer
+                if tools {
+                    r = try await AIRunner.format(chain: chain, instruction: request, editor: editor, text: text, temperature: temperature, report: report)
+                } else {
+                    r = try await AIRunner.transform(chain: chain, instruction: request, text: text, temperature: temperature,
+                                                     picture: item.kind == .image ? self?.store.image(of: item) : nil, report: report)
+                    editor.replaceWords(r.text)
+                }
                 guard let self, !Task.isCancelled else { return }
                 self.writeBox.busy = false
-                // A new tile at the top of history; the clipboard itself isn't changed, and the selection stays on the
-                // original tile, so pressing Enter again retries the same text.
-                let snap = ClipSnapshot(items: [[.init(type: .string, data: Data(r.text.utf8))]])
-                if let added = self.store.add(snap, sourceApp: Bundle.main.bundleIdentifier) {
-                    self.writeResultID = added.id
-                    self.scroll.contentView.scroll(to: .zero)
-                    self.list.layoutVisible()
-                }
+                self.addResult(editor)
                 self.writeBox.note = r.note.isEmpty ? nil : r.note
                 guard self.writeActive else { return }
                 self.window?.makeFirstResponder(self.writeBox.field)
@@ -789,6 +836,8 @@ final class ClipboardView: NSView, NSTextFieldDelegate {
         if state.contains("live") {     // a real request, to the pretend server in tests/fake-ai.py
             AIStore.shared.update { $0.profiles[0].endpoint = "http://localhost:18434/v1"; $0.profiles[0].model = "fake-model" }
             writeBox.field.stringValue = "shout"
+            if state.contains("picture"), let pic = store.items.first(where: { $0.kind == .image }) { chooseWriteSource(pic) }
+            if state.contains("format") { AIStore.shared.update { $0.profiles[0].model = "tool-user" }; writeBox.field.stringValue = "Make it Georgia" }
             submitWrite()
         }
         if state.contains("busy") { writeBox.busy = true; writeBox.progress = "Writing\u{2026} 3 s  \u{2026}the launch is on track for March 4" }

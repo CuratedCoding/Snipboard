@@ -35,6 +35,24 @@
 "make it shorter" or "translate to German". The model's answer arrives as a new tile at the top. Saved actions under
 the field do common jobs in one click (⌘1 to ⌘9). The text is sent only to the model you chose.</p>
 
+<h2>Fonts, styles and lists</h2>
+<p>Ask for a look and the new tile gets it: "make it Georgia and bold", "underline Saturday", "highlight the last line in yellow", "turn it into a
+bulleted list", "centre the title". Font, size, bold, italic, underline, strikethrough, colour, highlight, alignment, line spacing,
+lists, headings and links all work, on the whole text or on words you name, and several can go in one request. Pasting keeps
+the look in apps that accept it. Small models sometimes get this wrong, so look at the tile before you paste it: your
+original tile is still there.</p>
+<p>SnipBoard carries out plainly worded requests itself, at once and without the model. Anything else goes to the model, which has to
+support tools. If it doesn't, only the words change and SnipBoard says so.</p>
+
+<h2>Pictures</h2>
+<ul>
+  <li><b>Text in a picture.</b> Pick a picture tile and ask about it, such as "what is the total?" or "translate this". The model gets the
+    text SnipBoard reads from the picture. The built-in model Qwen3.5 0.8B also looks at the picture itself.</li>
+  <li><b>A picture from your history.</b> "Add the last picture I copied" puts it on the tile under the text.</li>
+  <li><b>A new picture.</b> "Add a picture of a lighthouse" needs a picture server: Settings › AI › Picture server. Any server
+    with OpenAI's <code>images/generations</code> address works. Without one, a larger model on a server can try a simple line drawing.</li>
+</ul>
+
 <h2>Adding a model</h2>
 <p>Settings › AI › Add a model from a server › <b>Add</b>. Paste the server's address and press <b>Detect</b>: SnipBoard finds out what kind of
 server it is and lists its models. Pick one, then press <b>Test</b>.</p>
@@ -60,7 +78,8 @@ the AI box works with no server to install. Nothing you send leaves the computer
   <tr><th>Model</th><th>Download</th><th>Memory while in use</th><th>Notes</th></tr>
   <tr><td>Qwen3 1.7B (recommended)</td><td>1.28 GB</td><td>about 2.5 GB</td><td>The best small model in SnipBoard's tests:
     it fixed, reworded, shortened, translated and converted text correctly in 8 of 10 tests, every time.</td></tr>
-  <tr><td>Qwen3.5 0.8B</td><td>0.56 GB</td><td>about 1.5 GB</td><td>Lighter, but makes more mistakes.</td></tr>
+  <tr><td>Qwen3.5 0.8B</td><td>0.68 GB</td><td>about 1.5 GB</td><td>Lighter, but makes more mistakes, and only does
+    plainly worded changes to fonts and styles. It can look at pictures. If you downloaded it before version 2.3, press <b>Add Pictures</b> in the setup.</td></tr>
   <tr><td>A model file of your own</td><td></td><td></td><td>Any chat model in GGUF format (a <code>.gguf</code> file),
     for example one downloaded for LM Studio.</td></tr>
 </table>

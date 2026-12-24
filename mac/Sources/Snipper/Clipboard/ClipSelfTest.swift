@@ -194,8 +194,132 @@ enum ClipSelfTest {
         let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("items").path)) ?? []
         check("Clear All removes pinned and unpinned entries", store.items.isEmpty && leftovers.isEmpty && ClipStore(root: root).items.isEmpty)
 
+        formatting(store)
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0
+    }
+
+    /// The AI's writing tools, without a model: what each call does to a tile.
+    private static func formatting(_ store: ClipStore) {
+        let picnic = "Summer picnic\nJoin us on Saturday at noon. Bring a blanket, snacks and water."
+        func run(_ request: String, _ calls: [(String, [String: String])], on t: String = picnic, rich: NSAttributedString? = nil) -> TileEditor {
+            let e = TileEditor(text: t, rich: rich, request: request) { NSImage(data: pngData(w: 40, h: 30)) }
+            e.apply(calls.map { TileTools.Call(name: $0.0, args: $0.1) })
+            return e
+        }
+        func look(_ e: TileEditor, _ words: String) -> [NSAttributedString.Key: Any] {
+            let r = (e.text.string as NSString).range(of: words)
+            return r.location == NSNotFound ? [:] : e.text.attributes(at: r.location, effectiveRange: nil)
+        }
+        func bold(_ e: TileEditor, _ w: String) -> Bool { (look(e, w)[.font] as? NSFont).map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } ?? false }
+
+        check("requests about the look get the tools", ["Change it to Georgia", "make it bold", "in red please", "use size 18", "Turn it into a bulleted list", "add the last picture I copied", "Draw a sun", "Can you make it bold?", "turn this into bullet points", "double line spacing"].allSatisfy(TileTools.wanted))
+        check("other requests are rewritten as before", ["Make it shorter", "Translate it into French", "Fix the spelling", "Make this sound friendlier", "What is in this picture?", "What colour is the heading?", "how many links are there", "Summarize this text as a short list of bullet points.",
+            "Rewrite this text in a more formal, professional tone.", "Make this text shorter. Keep its meaning and tone.", "Translate this text into English."].allSatisfy { !TileTools.wanted(for: $0) })
+
+        var e = run("Make it bold", [("set_style", ["style": "bold", "phrase": "Summer picnic"])])
+        check("a whole-text change isn't narrowed to the first line", bold(e, "Summer") && bold(e, "water") && e.plainWords == picnic)
+        e = run("Underline the word saturday", [("set_style", ["style": "underline", "phrase": "Saturday"])])
+        check("a change to a word touches only that word", look(e, "Saturday")[.underlineStyle] != nil && look(e, "Join")[.underlineStyle] == nil && look(e, " at noon")[.underlineStyle] == nil)
+        e = run("make the word zebra bold", [("set_style", ["style": "bold", "phrase": "zebra"])])
+        check("words that aren't there are reported, and nothing changes", e.done.isEmpty && e.notes.count == 1 && !e.isFormatted)
+        e = run("Use Georgia", [("set_font", ["font": "georgia"]), ("set_style", ["style": "bold"]), ("set_color", ["color": "black"])])
+        check("changes nobody asked for are left out", e.done == ["Georgia"] && (look(e, "Join")[.font] as? NSFont)?.familyName == "Georgia")
+        e = run("cross out noon", [("set_font", ["font": "Courier", "phrase": "noon"])])
+        check("a font nobody asked for is left out", e.done.isEmpty && !e.isFormatted)
+        e = run("Set the font to Times New Roman, 14 point", [("set_size", ["points": "14", "phrase": "Summer picnic"])])
+        check("a font the model forgot is still set", (look(e, "Join")[.font] as? NSFont).map { $0.familyName == "Times New Roman" && $0.pointSize == 14 } == true)
+        e = run("The whole thing in bold italics", [("set_style", ["style": "bold", "phrase": "The whole thing"])])
+        check("two styles named together are both set", e.done.count == 2 && bold(e, "Join"))
+        e = run("italicize noon", [("set_style", ["style": "italic", "phrase": picnic])])
+        check("words named outright are the ones changed", (look(e, "noon")[.font] as? NSFont).map { NSFontManager.shared.traits(of: $0).contains(.italicFontMask) } == true && look(e, "Join")[.font] as? NSFont == TileEditor.plainFont)
+        check("words are named outright only when the text has them", TileTools.plainlyNamed(in: "make ten minutes orange and underlined", text: "Wait ten minutes") == "ten minutes"
+            && ["make it bold", "make this text red", "bold the title", "make everything italic", "Make the text red", "center this"].allSatisfy { TileTools.plainlyNamed(in: $0, text: "The text is this title, it's red") == nil })
+        e = run("1.5 line spacing", [("set_line_spacing", ["multiple": "2"])])
+        check("the number in the request wins", (look(e, "Join")[.paragraphStyle] as? NSParagraphStyle)?.lineHeightMultiple == 1.5)
+        e = run("Translate to German, put it in Georgia and make it bold", [("replace_text", ["new_text": "Sommerpicknick"])])
+        check("a look the model forgot after translating is still set", bold(e, "Sommer") && (look(e, "Sommer")[.font] as? NSFont)?.familyName == "Georgia")
+        e = run("Center the first line and underline it", [("set_alignment", ["alignment": "center", "phrase": "Summer picnic"]), ("set_style", ["style": "underline", "phrase": "Summer picnic"])])
+        check("one line can be aligned on its own", (look(e, "Summer")[.paragraphStyle] as? NSParagraphStyle)?.alignment == .center && (look(e, "Join")[.paragraphStyle] as? NSParagraphStyle)?.alignment != .center && look(e, "Join")[.underlineStyle] == nil)
+        e = run("bold the last sentence", [("set_style", ["style": "bold", "phrase": "Bring a blanket, snacks and water"])])
+        check("a line's own full stop belongs to it", bold(e, ".") == false && (e.text.attribute(.font, at: e.text.length - 1, effectiveRange: nil) as? NSFont).map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } == true)
+        func plain(_ request: String, _ t: String = picnic) -> TileEditor? { let e = TileEditor(text: t, request: request); return e.applyPlainly() == nil ? nil : e }
+        e = plain("Make the title bold and underline the last line") ?? e
+        check("a plainly worded request needs no model", e.plainly && bold(e, "Summer") && !bold(e, "Join") && look(e, "Summer")[.underlineStyle] == nil && look(e, "Join")[.underlineStyle] != nil)
+        e = plain("make it a numbered list and highlight buy stamps", "wash car, buy stamps, ring Dad") ?? e
+        check("a list and a highlight together", e.plainWords == "1. wash car\n2. buy stamps\n3. ring Dad" && look(e, "buy")[.backgroundColor] != nil && look(e, "wash")[.backgroundColor] == nil)
+        check("anything not fully understood goes to the model", ["make it bold but not the title", "everything bold except noon", "change bold to italic", "make it less red", "bold the date", "translate it and make it bold",
+            "make noon bold and water italic then swap them", "no bold", "bold every other word", "make the first line bold and the rest italic", "underline the first word", "make Saturday Sunday in red", ""].allSatisfy { plain($0) == nil })
+        e = plain("Make it Georgia, and the word noon bold") ?? e
+        check("a look for everything and one for a word", (look(e, "Join")[.font] as? NSFont)?.familyName == "Georgia" && bold(e, "noon") && !bold(e, "Join"))
+        check("a font is enough to be about the look", TileEditor(text: picnic, request: "Make it Georgia").isForTools && TileEditor(text: picnic, request: "Courier New").isForTools)
+        check("questions and the saved actions aren't", (["Is this in bold?", "Are these on a list?"] + ["Make this text shorter. Keep its meaning and tone.", "Fix the spelling, grammar and punctuation. Change nothing else.", "Rewrite this text in a more formal, professional tone.",
+            "Rewrite this text in a warmer, friendlier tone.", "Summarize this text as a short list of bullet points.", "Translate this text into English."]).allSatisfy { !TileEditor(text: picnic, request: $0).isForTools })
+        e = run("make the title a heading and highlight noon", [("make_heading", ["phrase": "Summer picnic"]), ("set_highlight", ["color": "yellow", "phrase": "noon"])])
+        check("a word in a sentence doesn't take the full stop", look(e, "noon")[.backgroundColor] != nil && look(e, ". Bring")[.backgroundColor] == nil)
+        e = plain("make it Georgia and bold, and highlight noon") ?? e
+        check("looks for everything stay together", bold(e, "Join") && bold(e, "noon") && look(e, "noon")[.backgroundColor] != nil && look(e, "Join")[.backgroundColor] == nil)
+        let began = Date()
+        _ = plain("everything bold" + String(repeating: ", everything bold", count: 10) + " zz")
+        check("a long list of steps is read quickly", Date().timeIntervalSince(began) < 2)
+        check("a font that isn't there isn't taken for rewriting", TileEditor(text: picnic, request: "put this into Nosuchfont, 13 pt").rewriteThenLook == nil)
+        check("\"draw a picture for this\" is a picture of what the tile says", plain("draw a picture for this")?.drawings.first?.contains("Saturday") == true && plain("add a picture of this")?.drawings.first?.contains("Saturday") == true && plain("Draw me a little teapot")?.drawings.first?.contains("Saturday") == false)
+        check("messages about a picture of the tile don't repeat its words", TileDrawing.describe(plain("draw this")?.drawings.first ?? "") == "a picture for this tile" && TileDrawing.describe("a cat") == "a picture of a cat")
+        check("new and copied pictures are understood", plain("Draw me a little teapot")?.drawings == ["a little teapot"] && plain("add a picture of a lighthouse to it")?.drawings == ["a lighthouse"])
+        let two = TileEditor(text: picnic, request: "Translate into Portuguese and centre it").rewriteThenLook
+        check("rewriting, then a look", two?.rewrite == "Translate into Portuguese" && two?.look == "centre it"
+            && ["Make it shorter and friendlier", "make it bold and red", "bold noon and translate it", "Translate it and bold noon"].allSatisfy { TileEditor(text: picnic, request: $0).rewriteThenLook == nil })
+        _ = plain("\u{1} bold \u{2}")
+        check("long and odd requests are survived", plain(String(repeating: "bold ", count: 5000)) == nil && plain("\"\" bold") == nil && plain("make it bold", "") == nil && plain("bold 😀", "😀 hi") != nil)
+        check("a font that isn't installed is reported", run("use Nosuchfont font", [("set_font", ["font": "Nosuchfont"])]).notes.count == 1)
+        check("fonts are found by everyday names", TileFonts.family("times new roman font") == "Times New Roman" && TileFonts.family("COURIER NEW") == "Courier New" && TileFonts.family("") == nil)
+        check("colours are read", TileColors.color("Dark-Blue") != nil && TileColors.color("#1a2B3c") != nil && TileColors.color("#fff") != nil && TileColors.color("nonsense") == nil)
+        e = run("bulleted list", [("make_list", ["kind": "bulleted"])], on: "eggs, milk and flour, bread, and butter.")
+        check("one line of things becomes a list", e.plainWords == "\u{2022} eggs\n\u{2022} milk and flour\n\u{2022} bread\n\u{2022} butter")
+        e = run("numbered list", [("make_list", ["kind": "numbered"])], on: "- Open\n- Close")
+        check("old list marks are replaced", e.plainWords == "1. Open\n2. Close")
+        e = run("Translate to French and make it bold", [("set_style", ["style": "bold", "phrase": "ALL"]), ("replace_text", ["new_text": "<<<\nBonjour\n>>>"])])
+        check("new words come first, then their look", e.plainWords == "Bonjour" && bold(e, "Bonjour"))
+        e = run("link noon to example.com", [("add_link", ["url": "example.com", "phrase": "noon"])])
+        check("a link from the request is made", (look(e, "noon")[.link] as? URL)?.absoluteString == "https://example.com")
+        check("a link the model made up isn't", run("add a link", [("add_link", ["url": "https://evil.test", "phrase": "noon"])]).done.isEmpty
+            && run("link it to file:///etc", [("add_link", ["url": "file:///etc/passwd"])]).done.isEmpty)
+        e = run("make the title a heading and centre everything", [("make_heading", ["phrase": "Summer picnic"]), ("set_alignment", ["alignment": "center"])])
+        check("a heading and alignment", bold(e, "Summer") && !bold(e, "Join") && (look(e, "Join")[.paragraphStyle] as? NSParagraphStyle)?.alignment == .center)
+        check("odd values are survived", run("size 9999999 spacing red", [("set_size", ["points": "nan"]), ("set_size", ["points": "1e30"]), ("set_line_spacing", ["multiple": "-4"]), ("set_color", [:]), ("nonsense", ["a": "b"])]).plainWords == picnic)
+        check("an empty text is survived", run("make it bold", [("set_style", ["style": "bold"]), ("make_list", ["kind": "bulleted"]), ("make_heading", [:])], on: "").plainWords.isEmpty)
+
+        // On a tile and back
+        let plain = TileEditor(text: "hello", request: "x"); plain.replaceWords("bye")
+        check("a plain rewrite stays a plain tile", plain.snapshot().items.first?.map(\.type) == [.string])
+        let source = NSAttributedString(string: "hello", attributes: [.font: NSFont(name: "Georgia", size: 20)!])
+        let kept = TileEditor(text: "hello", rich: source, request: "x"); kept.replaceWords("bye")
+        check("a rewrite keeps the tile's own font", (kept.snapshot().rich?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == "Georgia")
+        e = run("Make it Georgia and add the last picture", [("set_font", ["font": "Georgia"]), ("insert_picture", ["which": "last_copied"])])
+        let item = store.add(e.snapshot(), sourceApp: Bundle.main.bundleIdentifier)!
+        check("a formatted tile keeps its look and its words", item.kind == .richText && item.hasPlainText && store.plainText(of: item) == picnic
+            && (store.snapshot(of: item).rich?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == "Georgia")
+        check("a picture on a tile is kept and shown", store.snapshot(of: item).data(.rtfd) != nil && ClipTileMetrics.hasPicture(item) && store.thumbnail(of: item) != nil)
+        check("only real drawings are let through", TileDrawing.image(from: "Here: <svg viewBox=\"0 0 200 200\"><circle cx=\"100\" cy=\"100\" r=\"50\" fill=\"black\"/></svg>") != nil
+            && TileDrawing.image(from: "<svg viewBox=\"0 0 9 9\"><image href=\"file:///etc/passwd\"/></svg>") == nil && TileDrawing.image(from: "<svg viewBox=\"0 0 9 9\"></svg>") == nil && TileDrawing.image(from: "no") == nil)
+        store.delete([item.id])
+    }
+
+    /// Tiles the AI has formatted, for pictures of them.
+    static func populateFormatted(_ store: ClipStore, image: CGImage) {
+        let t = "Summer picnic\nJoin us on Saturday at noon. Bring a blanket, snacks and water."
+        for (request, calls) in [
+            ("add the last picture", [("insert_picture", ["which": "last_copied"])]),
+            ("brush script, size 24, blue", [("set_font", ["font": "Brush Script"]), ("set_size", ["points": "24"]), ("set_color", ["color": "blue"])]),
+            ("bulleted list", [("make_list", ["kind": "bulleted"])]),
+            ("title a bold heading in Georgia, underline Saturday, highlight noon yellow", [("set_font", ["font": "Georgia"]), ("make_heading", ["phrase": "Summer picnic"]),
+                ("set_style", ["style": "underline", "phrase": "Saturday"]), ("set_highlight", ["color": "yellow", "phrase": "noon"])]),
+            ("make it black", [("set_color", ["color": "black"])]),
+        ] as [(String, [(String, [String: String])])] {
+            let e = TileEditor(text: t, request: request) { NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2)) }
+            e.apply(calls.map { TileTools.Call(name: $0.0, args: $0.1) })
+            _ = store.add(e.snapshot(), sourceApp: Bundle.main.bundleIdentifier)
+        }
     }
 
     /// Example history for screenshots of the clipboard (never used with the real history).

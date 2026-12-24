@@ -212,6 +212,19 @@ impl OcrOptions {
     }
 }
 
+/// The text in a picture (PNG), for the AI box (runs on a worker thread). "" when there is none.
+pub fn text_in(png: &[u8], o: &OcrOptions) -> String {
+    let doc = ffi::snip_load_png(png);
+    let pic = Picture::from_doc(&doc);
+    ffi::snip_drop(&doc);
+    let Some(pic) = pic else { return String::new() };
+    let o = OcrOptions { technical: false, ..o.clone() };
+    match ocr::read(&pic, 1.0, false, true, false, &o) {
+        Ok((lines, _)) => ocr::format(&lines, ocr::Mode::Region, false).trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
 /// Reads a picture and lays its text out for `mode` (runs on a worker thread). JSON for QML.
 fn recognize_picture(pic: &Picture, pixel_ratio: f64, mode: ocr::Mode, scan: bool, o: &OcrOptions) -> Value {
     let table = !scan && mode == ocr::Mode::Table;

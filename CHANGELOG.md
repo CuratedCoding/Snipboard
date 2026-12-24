@@ -2,6 +2,53 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Mac 2.3.2 (2026-12-23)
+
+- **Quit stays in the Dock's menu** when SnipBoard is kept in the Dock. While its window is closed, SnipBoard now still shows as running there, instead of looking closed and offering only Open.
+
+## Mac 2.3.1 (not released on its own)
+
+- **A friendlier Quit question,** with the icon, words and buttons centred.
+- **"Draw a picture for this"** makes a picture of what the selected tile says. "Draw a lighthouse" still draws just a lighthouse.
+
+## Mac 2.3.0 (not released on its own)
+
+- **The AI box can change how text looks:** font, size, bold, italic, underline, strikethrough, colour, highlight, alignment, line spacing, lists, headings and links, on the whole text or on words you name. The tile shows the look, and pasting keeps it in apps that accept it. Plainly worded requests, such as "make it Georgia and bold", are carried out at once, without the model.
+- **Pictures on a tile with text:** ask for "the last picture I copied", or for a new one. New pictures open Image Playground on Apple chips; on Intel Macs they come from an optional picture server you add in Settings › AI.
+- **The AI box works on picture tiles:** ask about the text in a picture, translate it or turn it into a list.
+- **Intel Macs:** the built-in model Qwen3.5 0.8B can look at pictures. If you already have it, press **Add Pictures** in its setup (116 MB).
+
+## Mac 2.2.3 (not released on its own)
+
+- **Move the capture bar:** drag the dots at its left end to see or capture what's behind it, also onto another display. Each capture starts with the bar at the top centre.
+- **Quit from the Dock's or the menu bar icon's right-click menu really quits**, after asking. A quick ⌘Q still only hides SnipBoard, and holding ⌘Q quits without asking.
+- **Permissions are in one place,** at the end of Settings: Screen Recording, Accessibility, Microphone and Login Items, each with its status and a button to System Settings. While something you use isn't allowed, the ⋯ menu and the menu bar icon's menu have a Permissions… link, and features that need it are greyed out with the reason on hover.
+- When Screen Recording isn't allowed, the message says what to do if it already looks on in System Settings, and has a **Restart SnipBoard** button.
+- The title bar shows the version while Settings is open.
+- The menu bar icon is the right way up.
+- "Open SnipBoard when you sign in" stays on when you update from a version before 2.2.2.
+- **Install or update with one command in Terminal.** See the [Mac README](mac/README.md#installing-with-one-command).
+
+## Linux 0.10.1 (2026-12-23)
+
+- **"Draw a picture for this"** (also "draw this", "add a picture of this") makes a picture of what the tile says. This needs a picture server, or a larger model on a server for a simple line drawing. The start of the tile's text (up to 600 characters) is sent along only when you ask this way.
+- **A clearer question before quitting:** Quit in the tray menu now shows the icon, the question and the two buttons centred, in fewer words.
+
+## Linux 0.10.0 (not released on its own)
+
+- **The AI box can change how text looks.** Ask for "make it Georgia and bold", "underline Saturday", "highlight the last line in yellow" or "turn it into a bulleted list", and the new tile shows the look. Pasting keeps it in apps that accept it, such as LibreOffice; apps for plain text, such as Kate, get the words.
+- Plainly worded requests are carried out at once, without a model. Other requests need a model that supports tools; if it doesn't, only the words change and SnipBoard says so.
+- **Pictures on tiles:** "add the last picture I copied" puts it under the text. "Add a picture of a lighthouse" makes a new one with a picture server: Settings > AI > Picture server takes any server with OpenAI's images/generations address. Without one, a larger model on a server can try a simple line drawing.
+- **The AI box works on picture tiles:** the model gets the text SnipBoard reads from the picture. The built-in model Qwen3.5 0.8B can also look at the picture itself. If you downloaded it before, press Add Pictures in its setup (116 MB more).
+- If a font you ask for isn't on your computer, SnipBoard uses a lookalike when it knows one and tells you; otherwise it leaves the font alone and says so.
+- Opening the AI box selects your last request, so typing replaces it.
+
+## Linux 0.9.7 (not released on its own)
+
+- **Move the toolbar out of the way:** the snipping and Text Extractor toolbars have a dotted grip at their left end. Drag it to put the toolbar anywhere, also on another screen, and snip or read what was behind it. Each new capture starts with the toolbar back at the top centre.
+- **Quit in the tray menu asks first**, because shortcuts stop working and nothing you copy is kept until SnipBoard is opened again. Signing out, shutting down and `snipboard --quit` never ask.
+- While Settings is open, the window's title shows SnipBoard's version.
+
 ## Linux 0.9.6 (2026-12-17)
 
 - Test data and sample settings no longer contain personal names.

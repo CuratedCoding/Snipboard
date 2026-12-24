@@ -75,7 +75,7 @@ check "a start without its snip shortcut says so" "grep -q 'Meta+Shift+S: Anothe
 # given that size (it opens 560 wide and as tall as the snipping settings).
 settingspage() {
   sb --settings; sleep 1
-  W=$(win '^SnipBoard$'); eval "$(xdotool getwindowgeometry --shell "$W")"; echo "      settings at $X,$Y ${WIDTH}x$HEIGHT"
+  W=$(win '^SnipBoard [0-9]'); eval "$(xdotool getwindowgeometry --shell "$W")"; echo "      settings at $X,$Y ${WIDTH}x$HEIGHT"
   xdotool windowmove "$W" 330 60; xdotool windowsize "$W" 620 760; sleep 0.8
   eval "$(xdotool getwindowgeometry --shell "$W")"
 }
@@ -90,7 +90,7 @@ overlay() { win '^SnipBoard Snip'; }
 key super+shift+s
 check "Meta+Shift+S now opens the snipping toolbar" "[ -n \"\$(overlay)\" ]"
 key Escape
-W=$(win '^SnipBoard$'); xdotool windowactivate --sync "$W"; sleep 0.5
+W=$(win '^SnipBoard [0-9]'); xdotool windowactivate --sync "$W"; sleep 0.5
 xdotool mousemove $((X + 200)) $((Y + 300)); for i in 1 2 3; do xdotool click 5; sleep 0.2; done; sleep 0.5
 # Changing a shortcut finishes on the key press itself: the Settings window keeps the keyboard and nothing else is
 # clicked. Num Lock on and keys pressed slowly one by one, as a person does.

@@ -21,7 +21,7 @@ ask() { echo "$TEXT" | "$BIN" --ai-folder "$T/ai" --ai-ask "$@" >"$T/out" 2>"$T/
 TEXT="hello world"
 
 "$BIN" --ai-folder "$T/ai" --ai-detect localhost:18434 >"$T/out" 2>"$T/err"
-check "detects Ollama and lists its models" "grep -q 'engine=ollama' $T/out && grep -q 'fake-model' $T/out && grep -q 'Found Ollama 0.12.0-fake with 9 models' $T/out"
+check "detects Ollama and lists its models" "grep -q 'engine=ollama' $T/out && grep -q 'fake-model' $T/out && grep -q 'Found Ollama 0.12.0-fake with 11 models' $T/out"
 "$BIN" --ai-folder "$T/ai" --ai-detect http://127.0.0.1:18000/v1 >"$T/out" 2>"$T/err"
 check "detects vLLM" "grep -q 'engine=vllm' $T/out"
 "$BIN" --ai-folder "$T/ai" --ai-detect localhost:18999 >"$T/out" 2>"$T/err"
@@ -70,6 +70,22 @@ check "Test: works, with thinking off, and shows the switch matters" "grep -q 'I
 check "Test: says when a model doesn't think anyway" "grep -q \"This model doesn't think on its own\" $T/err"
 "$BIN" --ai-folder "$T/ai" --ai-ask localhost:18000 fake-model --test --engine vllm --thinking off --switch '{}' >"$T/out" 2>"$T/err" </dev/null
 check "Test: says when thinking happened even though it's Off" "grep -q \"so the off switch didn't work for this model\" $T/err"
+
+for s in "18434 ollama" "18000 vllm"; do set -- $s
+    echo "hello world" | "$BIN" --ai-folder "$T/ai" --ai-format localhost:$1 tool-user "Make it Georgia but the end bold" --engine $2 >"$T/out" 2>"$T/err"
+    check "the writing tools work ($2)" "grep -q 'Georgia' $T/out && python3 -c \"import json;r=json.load(open('$T/out'))['runs'];assert [(x['text'],x['font'],x.get('bold')) for x in r]==[('hello ','Georgia',None),('world','Georgia','yes')],r\""
+done
+echo "hello world" | "$BIN" --ai-folder "$T/ai" --ai-format localhost:18000 no-tools "Make it bolder than usual" --engine vllm >"$T/out" 2>"$T/err"
+check "a model without tools: only the words change, and it's said" "grep -q 'formatting tools, so only the words could change' $T/out && grep -q 'RESULT(Make it bolder than usual)' $T/out"
+
+echo "hello world" | "$BIN" --ai-folder "$T/ai" --ai-format localhost:18000 no-tools "Make it shorter and centre it" --engine vllm >"$T/out" 2>"$T/err"
+check "rewriting by the model, then a look by SnipBoard" "grep -q 'RESULT(Make it shorter): hello world' $T/out && grep -q '\"align\":\"center\"' $T/out"
+for m in flux fussy by-address; do
+    echo "hello world" | "$BIN" --ai-folder "$T/ai" --ai-format localhost:18000 tool-user "Add a picture of a lighthouse" --engine vllm --pictures http://127.0.0.1:18000/v1 $m >"$T/out" 2>"$T/err"
+    check "a new picture from a picture server ($m)" "grep -q '\"done\":\[\"picture\"\]' $T/out && grep -q 'hello world' $T/out"
+done
+echo "hello world" | "$BIN" --ai-folder "$T/ai" --ai-format localhost:18000 tool-user "Add a picture of a lighthouse" --engine vllm --pictures http://127.0.0.1:18999/v1 flux >"$T/out" 2>"$T/err"
+check "an unreachable picture server is said plainly" "grep -q 'picture server at 127.0.0.1:18999' $T/err"
 
 "$BIN" --ai-selftest >"$T/out" 2>"$T/err"
 check "the rules on their own (--ai-selftest)" "grep -q ' 0 failed' $T/out"

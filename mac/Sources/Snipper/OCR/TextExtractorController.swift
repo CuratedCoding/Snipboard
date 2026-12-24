@@ -362,12 +362,14 @@ final class ExtractorToolbar: NSView {
     private let settings = FluentButton(style: .standard, glyph: .settings, tooltip: "Settings")
     private let cancel = FluentButton(style: .standard, glyph: .cancel, tooltip: "Cancel (Esc)")
 
-    var preferredSize: NSSize { NSSize(width: 8 + (showsBack ? 40 : 0) + 140 + 4 + 36 + 4 + 36 + 4 + 40 + 4 + 40 + 8, height: 32 + 16) }
+    private let grip = OverlayGrip()
+
+    var preferredSize: NSSize { NSSize(width: 8 + OverlayGrip.width + (showsBack ? 40 : 0) + 140 + 4 + 36 + 4 + 36 + 4 + 40 + 4 + 40 + 8, height: 32 + 16) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         language.showsChevron = true
-        [back, language, singleLine, table, settings, cancel].forEach(addSubview)
+        [grip, back, language, singleLine, table, settings, cancel].forEach(addSubview)
         back.isHidden = true
         back.action = { [weak self] in self?.onBack?() }
         language.action = { [weak self] in self?.showLanguages() }
@@ -385,7 +387,8 @@ final class ExtractorToolbar: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func layoutItems() {
-        var x: CGFloat = 8
+        grip.frame = NSRect(x: 4, y: 8, width: OverlayGrip.width, height: 32)
+        var x: CGFloat = 8 + OverlayGrip.width
         back.isHidden = !showsBack
         if showsBack { back.frame = NSRect(x: x, y: 8, width: 36, height: 32); x += 40 }
         for (v, w) in [(language, 140), (singleLine, 36), (table, 36), (settings, 40), (cancel, 40)] as [(NSView, CGFloat)] {

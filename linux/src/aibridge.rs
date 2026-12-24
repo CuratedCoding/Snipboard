@@ -38,6 +38,11 @@ pub mod qobject {
         #[cxx_name = "downloadFinished"]
         fn download_finished(self: Pin<&mut Ai>, request: i32, ok: bool, message: QString);
 
+        /// The picture server's test finished; `picture` is a data: address.
+        #[qsignal]
+        #[cxx_name = "picturesTested"]
+        fn pictures_tested(self: Pin<&mut Ai>, request: i32, ok: bool, message: QString, picture: QString);
+
         #[qinvokable]
         fn refresh(self: Pin<&mut Ai>);
         #[qinvokable]
@@ -90,6 +95,22 @@ pub mod qobject {
         fn run(self: Pin<&mut Ai>, profile_id: &QString, item_id: &QString, instruction: &QString, temperature: f64) -> i32;
         #[qinvokable]
         fn cancel(self: Pin<&mut Ai>, request: i32);
+        /// Saves the picture server; "" in `key` keeps the saved key (unless the address is another server's).
+        /// Returns JSON {ok, error}.
+        #[qinvokable]
+        #[cxx_name = "savePictures"]
+        fn save_pictures(self: Pin<&mut Ai>, url: &QString, model: &QString, key: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "removePictures"]
+        fn remove_pictures(self: Pin<&mut Ai>);
+        /// Makes a picture with what's typed. The answer comes as picturesTested.
+        #[qinvokable]
+        #[cxx_name = "testPictures"]
+        fn test_pictures(self: Pin<&mut Ai>, url: &QString, model: &QString, key: &QString) -> i32;
+        /// Whether a key would be sent to this address without encryption.
+        #[qinvokable]
+        #[cxx_name = "isOpen"]
+        fn is_open(self: &Ai, url: &QString) -> bool;
         #[qinvokable]
         #[cxx_name = "helpUrl"]
         fn help_url(self: &Ai) -> QString;
@@ -135,7 +156,10 @@ use serde_json::json;
 
 use crate::ai::{self, Action, Profile};
 use crate::ai_run::{self, Ask, Event, Sink};
-use crate::clip::model::{ClipKind, Snapshot};
+use crate::ai::Work;
+use crate::ai_format::{self, Tile};
+use crate::clip::model::{ClipItem, ClipKind, HTML, PNG};
+use crate::pictures::{self, PictureServer};
 use crate::qt_clipboard::qt_image_info;
 use crate::state;
 
@@ -188,6 +212,7 @@ impl qobject::Ai {
             "engines": ai::ENGINES.iter().map(|(e, t)| json!({"id": e, "title": t})).collect::<Vec<_>>(),
             "freedom": ai::FREEDOM.iter().map(|(v, t, d)| json!({"value": v, "title": t, "detail": d})).collect::<Vec<_>>(),
             "freeTemperature": ai::BALANCED,
+            "pictures": c.pictures.as_ref().map(|s| json!({"endpoint": s.endpoint, "model": s.model, "hasKey": s.has_key, "summary": s.summary()})),
             "builtin": {
                 "engineFound": crate::builtin::engine_dir().is_some(),
                 "folder": crate::builtin::models_dir().display().to_string(),
@@ -195,7 +220,9 @@ impl qobject::Ai {
                 "offSwitch": ai::default_off_switch("builtin"),
                 "models": crate::builtin::CATALOG.iter().map(|m| json!({
                     "id": m.id, "title": m.title, "detail": m.detail, "size": m.size as f64,
-                    "sizeText": crate::builtin::size_text(m.size), "license": m.license,
+                    "sizeText": crate::builtin::size_text(m.size + m.eyes.map_or(0, |e| e.size)), "license": m.license,
+                    // Downloaded before it could see: only the second file is missing.
+                    "addPictures": m.eyes.filter(|_| crate::builtin::is_downloaded(m.id) && crate::builtin::eyes_file(m.id).is_none()).map_or(String::new(), |e| crate::builtin::size_text(e.size)),
                     "recommended": m.recommended, "downloaded": crate::builtin::is_downloaded(m.id),
                     "folder": crate::builtin::model_folder(m.id).display().to_string(),
                     "file": crate::builtin::model_folder(m.id).join(m.file).display().to_string(),
@@ -427,8 +454,7 @@ impl qobject::Ai {
         ai_run::set_key_override(&test_id, Some(k));
         p.id = test_id.clone();
         let sink: Sink = Rc::new(move |ev| match ev {
-            Event::Progress { .. } => {}
-            Event::Detected(_) => {}
+            Event::Progress { .. } | Event::Detected(_) | Event::Calls { .. } => {}
             Event::Done { ok, message, .. } => {
                 ai_run::set_key_override(&test_id, None);
                 let _ = thread.queue(move |o| o.tested(job, ok, qs(&message)));
@@ -457,33 +483,94 @@ impl qobject::Ai {
             fail("Type what it should do first.");
             return job;
         }
-        let text = uuid::Uuid::parse_str(&item_id.to_string()).ok().and_then(|id| {
-            state::with_store(|s| s.item(id).filter(|it| !matches!(it.kind, ClipKind::Image | ClipKind::Files)).cloned().and_then(|it| s.plain_text(&it)))
-        });
-        let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
-            fail("Select a text tile to work on.");
+        let item = uuid::Uuid::parse_str(&item_id.to_string()).ok().and_then(|id| state::with_store(|s| s.item(id).cloned()));
+        let Some(item) = item.filter(|it| it.kind != ClipKind::Files) else {
+            fail("Select a text or picture tile to work on.");
             return job;
         };
-        let sink: Sink = Rc::new(move |ev| match ev {
-            Event::Progress { phase, preview, model } => {
-                let _ = thread.queue(move |o| o.progress(job, qs(&phase), qs(&preview), qs(&model)));
+        let work = Work { instruction, temperature, ..Default::default() };
+        if item.kind != ClipKind::Image {
+            match state::with_store(|s| s.plain_text(&item)).filter(|t| !t.trim().is_empty()) {
+                Some(text) => start(thread, job, chain, item, Work { text, ..work }, None),
+                None => fail("Select a text or picture tile to work on."),
             }
-            Event::Detected(_) => {}
-            Event::Done { ok, text, message, model } => {
-                let mut item = String::new();
-                if ok {
-                    // A new tile at the top of history; the clipboard itself isn't changed (as on the Mac).
-                    let added = state::with_store(|s| s.add(&Snapshot::text(&text), Some("snipboard-ai".into()), None, Utc::now(), &qt_image_info));
-                    if let Some(a) = added {
-                        item = a.id.to_string();
-                        state::notify();
-                    }
+            return job;
+        }
+        let Some(png) = state::with_store(|s| s.snapshot(&item).data(PNG).map(<[u8]>::to_vec)) else {
+            fail("This picture can't be read any more.");
+            return job;
+        };
+        // The text in the picture is read first, on another thread.
+        ai_run::wait(job);
+        let _ = thread.queue(move |o| o.progress(job, qs("reading"), QString::default(), QString::default()));
+        let o = crate::snipper::OcrOptions::current();
+        let (thread, chain) = (self.qt_thread(), chain);
+        std::thread::spawn(move || {
+            let text = crate::snipper::text_in(&png, &o);
+            let t = thread.clone();
+            let _ = thread.queue(move |_| {
+                if ai_run::still_wanted(job) {
+                    start(t, job, chain, item, Work { text, ..work }, Some(png));
                 }
-                let _ = thread.queue(move |o| o.finished(job, ok, qs(&message), qs(&item), qs(&model)));
-            }
+            });
         });
-        ai_run::chat(job, chain, Ask::Transform { instruction, text, temperature }, sink);
         job
+    }
+
+    pub fn save_pictures(self: Pin<&mut Self>, url: &QString, model: &QString, key: &QString) -> QString {
+        let key = key.to_string();
+        let saved = ai_run::config().pictures;
+        let result = typed_pictures(url, model).and_then(|mut s| {
+            if !key.trim().is_empty() {
+                ai_run::write_key(pictures::KEY_ID, key.trim()).map_err(|e| format!("The API key couldn't be saved: {e}"))?;
+                s.has_key = true;
+            } else if saved.is_some_and(|o| o.has_key) && !s.has_key {
+                ai_run::remove_key(pictures::KEY_ID);
+            }
+            Ok(s)
+        });
+        let error = match result {
+            Ok(s) => {
+                ai_run::update_config(|c| c.pictures = Some(s));
+                self.refresh();
+                String::new()
+            }
+            Err(e) => e,
+        };
+        qs(&json!({"ok": error.is_empty(), "error": error}).to_string())
+    }
+
+    pub fn remove_pictures(self: Pin<&mut Self>) {
+        if ai_run::config().pictures.is_some_and(|s| s.has_key) {
+            ai_run::remove_key(pictures::KEY_ID);
+        }
+        ai_run::update_config(|c| c.pictures = None);
+        self.refresh();
+    }
+
+    pub fn test_pictures(self: Pin<&mut Self>, url: &QString, model: &QString, key: &QString) -> i32 {
+        let job = ai_run::reserve_job();
+        let thread = self.qt_thread();
+        let done = move |r: Result<crate::format::Picture, String>| {
+            let _ = thread.queue(move |o| match &r {
+                Ok(p) => o.pictures_tested(job, true, qs("It works."), qs(&format!("data:image/png;base64,{}", crate::format::base64(&p.png)))),
+                Err(e) => o.pictures_tested(job, false, qs(e), QString::default()),
+            });
+        };
+        let typed = key.to_string().trim().to_string();
+        let ready = typed_pictures(url, model).and_then(|s| {
+            let k = if typed.is_empty() { ai_run::picture_key(&s).map_err(|e| format!("The saved API key couldn't be read: {e}"))? } else { typed };
+            Ok((s, k))
+        });
+        match ready {
+            Ok((s, k)) => pictures::draw(job, &s, &k, "a lighthouse", Box::new(done)),
+            Err(e) => done(Err(e)),
+        }
+        job
+    }
+
+    pub fn is_open(&self, url: &QString) -> bool {
+        ai::normalize_endpoint(&url.to_string()).is_ok_and(|b| b.starts_with("http://") && !ai::is_local(&b))
     }
 
     pub fn cancel(self: Pin<&mut Self>, request: i32) {
@@ -516,7 +603,7 @@ impl qobject::Ai {
                     let _ = thread.queue(move |o| o.download_progress(job, done, total));
                 }
             }
-            Event::Detected(_) => {}
+            Event::Detected(_) | Event::Calls { .. } => {}
             Event::Done { ok, message, .. } => {
                 let _ = thread.queue(move |mut o| {
                     o.as_mut().refresh();
@@ -566,10 +653,7 @@ impl qobject::Ai {
     }
 
     pub fn remove_download(self: Pin<&mut Self>, model: &QString) {
-        if let Some(f) = crate::builtin::catalog(&model.to_string()).and_then(|m| crate::builtin::model_file(m.id)) {
-            crate::builtin::stop_if_using(&f);
-            let _ = std::fs::remove_file(f);
-        }
+        crate::builtin::delete_download(&model.to_string());
         self.refresh();
     }
 
@@ -583,6 +667,43 @@ impl qobject::Ai {
     }
 }
 
+/// Starts a request on `item`, whose words are `work.text` (for a picture: what was read from it, and `picture`).
+fn start(thread: cxx_qt::CxxQtThread<qobject::Ai>, job: i32, chain: Vec<Profile>, item: ClipItem, work: Work, picture: Option<Vec<u8>>) {
+    let html = item.has_rich_text.then(|| state::with_store(|s| s.snapshot(&item).data(HTML).map(|d| String::from_utf8_lossy(d).into_owned()))).flatten();
+    let own = item.source_app.as_deref() == Some(crate::SOURCE_AI);
+    // "The last picture I copied": the newest picture, or the tile's own.
+    let last = move || {
+        let png = state::with_store(|s| {
+            let it = if item.kind == ClipKind::Image { Some(item.clone()) } else { s.items().iter().filter(|i| i.kind == ClipKind::Image).max_by_key(|i| i.created).cloned() };
+            it.and_then(|it| s.snapshot(&it).data(PNG).map(<[u8]>::to_vec))
+        })?;
+        crate::restyle::copied_picture(&png)
+    };
+    let editor = crate::restyle::editor(&work.text, html.as_deref(), own, &work.instruction).with_picture(last);
+    let tile = Rc::new(std::cell::RefCell::new(Tile { editor, calls: None }));
+    let result = tile.clone();
+    let sink: Sink = Rc::new(move |ev| match ev {
+        Event::Progress { phase, preview, model } => {
+            let _ = thread.queue(move |o| o.progress(job, qs(&phase), qs(&preview), qs(&model)));
+        }
+        Event::Detected(_) | Event::Calls { .. } => {}
+        Event::Done { ok, message, model, .. } => {
+            let mut item = String::new();
+            if ok {
+                // A new tile at the top of history; the clipboard itself isn't changed (as on the Mac).
+                let snap = result.borrow().editor.snapshot();
+                let added = state::with_store(|s| s.add(&snap, Some(crate::SOURCE_AI.into()), None, Utc::now(), &qt_image_info));
+                if let Some(a) = added {
+                    item = a.id.to_string();
+                    state::notify();
+                }
+            }
+            let _ = thread.queue(move |o| o.finished(job, ok, qs(&message), qs(&item), qs(&model)));
+        }
+    });
+    ai_format::run(job, chain, tile, work, picture, sink);
+}
+
 /// A built-in model is a catalog id, or a GGUF file of the person's own.
 fn builtin_model_ok(model: &str) -> Result<(), String> {
     if crate::builtin::catalog(model).is_some() {
@@ -594,6 +715,12 @@ fn builtin_model_ok(model: &str) -> Result<(), String> {
     crate::builtin::check_model_file(model)
 }
 
+/// The picture server as typed. A saved key is never sent to another server than it was saved for.
+fn typed_pictures(url: &QString, model: &QString) -> Result<PictureServer, String> {
+    let endpoint = ai::normalize_endpoint(&url.to_string())?;
+    let has_key = ai_run::config().pictures.is_some_and(|s| s.has_key && ai::host_of(&s.endpoint) == ai::host_of(&endpoint));
+    Ok(PictureServer { endpoint, model: model.to_string().trim().to_string(), has_key })
+}
 
 fn move_in<T>(list: &mut [T], is: impl Fn(&T) -> bool, delta: i32) {
     let Some(i) = list.iter().position(is) else { return };

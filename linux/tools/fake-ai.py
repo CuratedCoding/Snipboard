@@ -2,6 +2,9 @@
 """A pretend AI server for SnipBoard's tests: answers like Ollama (--engine ollama) or vLLM (--engine vllm).
 
 The model name picks the behaviour:
+  tool-user    uses the writing tools when it's given them: Georgia for everything, bold for "world"
+  no-tools     refuses requests with tools
+  draws        asks for a drawing, and answers with one (SVG) when it has no tools
   fake-model   streams thinking unless thinking is switched off, then "RESULT(<instruction>): <text>"
   slow-first   waits 6 s before anything        goes-quiet  sends a few words, then nothing for 10 s
   think-tags   puts its thinking in <think>…</think> inside the answer
@@ -12,6 +15,9 @@ The model name picks the behaviour:
 Every chat request's body is written to --log, so tests can check what was sent.
 Usage: fake-ai.py PORT --engine ollama|vllm [--log FILE]
 """
+import base64
+import struct
+import zlib
 import json
 import re
 import sys
@@ -21,7 +27,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(sys.argv[1])
 ENGINE = sys.argv[sys.argv.index("--engine") + 1] if "--engine" in sys.argv else "ollama"
 LOG = sys.argv[sys.argv.index("--log") + 1] if "--log" in sys.argv else None
-MODELS = ["fake-model", "slow-first", "goes-quiet", "think-tags", "needs-key", "strict", "qwen3:8b", "no-sampling", "never-thinks"]
+MODELS = ["fake-model", "slow-first", "goes-quiet", "think-tags", "needs-key", "strict", "qwen3:8b", "no-sampling", "never-thinks", "tool-user", "no-tools", "draws"]
+
+
+def png(w, h):
+    """A plain blue picture."""
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + part(b"IDAT", zlib.compress((b"\0" + b"\x20\x60\xd0" * w) * h)) + part(b"IEND", b""))
+
+
+PICTURE = png(64, 48)
 
 
 def answer_for(body):
@@ -54,6 +71,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == "/picture.png":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(PICTURE)))
+            self.end_headers()
+            return self.wfile.write(PICTURE)
         if self.path == "/api/version" and ENGINE == "ollama":
             return self.send_json(200, {"version": "0.12.0-fake"})
         if self.path == "/api/tags" and ENGINE == "ollama":
@@ -76,6 +99,12 @@ class Handler(BaseHTTPRequestHandler):
             with open(LOG, "w") as f:
                 json.dump({"path": self.path, "body": body, "auth": self.headers.get("Authorization", "")}, f)
         model = body.get("model", "")
+        if self.path.endswith("/images/generations"):
+            if model == "fussy" and "response_format" in body:
+                return self.send_json(400, {"error": {"message": "Unknown parameter: 'response_format'."}})
+            if model == "by-address":
+                return self.send_json(200, {"data": [{"url": "http://127.0.0.1:%d/picture.png" % PORT}]})
+            return self.send_json(200, {"data": [{"b64_json": base64.b64encode(PICTURE).decode()}]})
         if model not in MODELS:
             return self.send_json(404, {"error": "model \"%s\" not found, try pulling it first" % model})
         if model == "needs-key" and self.headers.get("Authorization") != "Bearer secret-key":
@@ -84,6 +113,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": {"message": "Unrecognized request argument supplied: chat_template_kwargs"}})
         if model == "no-sampling" and ("temperature" in body or "temperature" in (body.get("options") or {})):
             return self.send_json(400, {"error": {"message": "Unsupported parameter: 'temperature' is not supported with this model."}})
+        if model == "no-tools" and "tools" in body:
+            return self.send_json(400, {"error": {"message": "%s does not support tools" % model}})
         ollama = self.path == "/api/chat"
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson" if ollama else "text/event-stream")
@@ -112,7 +143,22 @@ class Handler(BaseHTTPRequestHandler):
                 for w in ["Let ", "me ", "think ", "about ", "this."]:
                     emit(thinking=w)
                     time.sleep(0.05)
+            if model in ("tool-user", "draws") and "tools" in body:
+                calls = [("draw_picture", {"subject": "a lighthouse"})] if "lighthouse" in json.dumps(body["messages"]) else [("set_font", {"font": "Georgia", "phrase": "ALL"}), ("set_style", {"style": "bold", "phrase": "world"})]
+                if ollama:
+                    self.chunk(json.dumps({"model": model, "message": {"role": "assistant", "content": "", "tool_calls": [
+                        {"function": {"name": n, "arguments": a}} for n, a in calls]}, "done": True}) + "\n")
+                else:   # in pieces, as OpenAI-style servers send them
+                    for i, (n, a) in enumerate(calls):
+                        j = json.dumps(a)
+                        for d in [{"index": i, "id": "c%d" % i, "type": "function", "function": {"name": n, "arguments": ""}}] + [
+                                  {"index": i, "function": {"arguments": j[k:k + 7]}} for k in range(0, len(j), 7)]:
+                            self.chunk("data: " + json.dumps({"choices": [{"index": 0, "delta": {"tool_calls": [d]}}]}) + "\n\n")
+                    self.chunk("data: [DONE]\n\n")
+                return
             text = answer_for(body)
+            if model == "draws":
+                text = 'Here it is: <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="60" fill="none" stroke="black" stroke-width="6"/></svg>'
             if model == "think-tags":
                 text = "<think>Planning the rewrite.</think>\n\n" + text
             words = re.findall(r"\S+\s*", text)

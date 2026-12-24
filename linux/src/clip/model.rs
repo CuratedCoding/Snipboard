@@ -258,15 +258,17 @@ impl Snapshot {
             Some(u) => format!("{t} {u}"),
             None => t.clone(),
         };
+        // A picture inside a tile SnipBoard formatted: shown small beside the text.
+        let inside = self.string(HTML).and_then(|h| crate::format::picture_inside(&h)).and_then(|p| image_info(&p, 240));
         Description {
             kind,
             preview: cap(&t, 600),
             search_text: cap(&search, 4000),
             has_plain_text: !t.is_empty(),
             has_rich_text: rich,
-            pixel_size: None,
+            pixel_size: inside.as_ref().map(|i| (i.width, i.height)),
             file_names: vec![],
-            thumbnail_png: None,
+            thumbnail_png: inside.and_then(|i| i.thumb_png),
         }
     }
 }

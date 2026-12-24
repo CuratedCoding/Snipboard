@@ -77,6 +77,8 @@ Window {
         return parts[parts.length - 1].replace(/\.gguf$/i, "")
     }
 
+    function sizeOf(n) { return n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : Math.round(n / 1e6) + " MB" }
+
     function downloaded(id) {
         const m = (info.models || []).find(x => x.id === id)
         return m ? m.downloaded : id !== ""
@@ -399,6 +401,25 @@ Window {
                                             Detail { width: parent.width; text: row.modelData.file; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
                                         }
                                     }
+                                    // Downloaded before it could see: the file for that is fetched by itself.
+                                    Item {
+                                        visible: row.modelData.addPictures !== "" && !row.busy
+                                        width: parent.width
+                                        height: visible ? addCol.height + 8 : 0
+                                        Column {
+                                            id: addCol
+                                            y: 8
+                                            width: parent.width
+                                            spacing: 6
+                                            Detail { width: parent.width; text: "With one more file it can look at pictures in the clipboard and answer questions about them." }
+                                            StdButton {
+                                                theme: bs.theme
+                                                text: "Add Pictures (" + row.modelData.addPictures + ")"
+                                                enabled: bs.downloading === ""
+                                                onClicked: bs.begin(row.modelData.id, row.modelData.folder, false)
+                                            }
+                                        }
+                                    }
                                     // Download progress.
                                     Item {
                                         visible: row.busy
@@ -423,7 +444,7 @@ Window {
                                             elide: Text.ElideMiddle
                                             wrapMode: Text.NoWrap
                                             text: (bs.moving ? "Moving to " : "Downloading to ") + bs.busyFolder + " · "
-                                                  + Math.floor(100 * bs.downloadDone / bs.downloadTotal) + "% of " + row.modelData.sizeText
+                                                  + Math.floor(100 * bs.downloadDone / bs.downloadTotal) + "% of " + bs.sizeOf(bs.downloadTotal)
                                         }
                                     }
                                 }

@@ -28,6 +28,30 @@ pub struct CatalogModel {
     pub sha256: &'static str,
     pub license: &'static str,
     pub recommended: bool,
+    /// A second file that lets the model see pictures, for models that can.
+    pub eyes: Option<Part>,
+    /// Whether it's good enough with the writing tools (tools/format-test.py, 2026-12-18: 1.7B about 9 in 10, 0.8B
+    /// 6 in 10).
+    pub formats: bool,
+}
+
+/// A file to download.
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub file: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+impl CatalogModel {
+    fn parts(&self) -> impl Iterator<Item = Part> {
+        std::iter::once(Part { file: self.file, url: self.url, size: self.size, sha256: self.sha256 }).chain(self.eyes)
+    }
+    /// What's still to download into `dir`.
+    pub fn missing(&self, dir: &Path) -> Vec<Part> {
+        self.parts().filter(|p| !dir.join(p.file).metadata().is_ok_and(|md| md.len() == p.size)).collect()
+    }
 }
 
 pub const CATALOG: &[CatalogModel] = &[
@@ -41,17 +65,26 @@ pub const CATALOG: &[CatalogModel] = &[
         sha256: "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5",
         license: "Apache 2.0",
         recommended: true,
+        eyes: None,
+        formats: true,
     },
     CatalogModel {
         id: "qwen3.5-0.8b",
         title: "Qwen3.5 0.8B",
-        detail: "Lighter and a little faster, but makes more mistakes. Needs about 1.5 GB of free memory while in use.",
+        detail: "Lighter and a little faster, but makes more mistakes when it writes, and only does plainly worded changes to fonts and styles. It can look at pictures and answer questions about them. Needs about 1.5 GB of free memory while in use.",
         file: "Qwen3.5-0.8B-Q4_0.gguf",
         url: "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf",
         size: 563_036_064,
         sha256: "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
         license: "Apache 2.0",
         recommended: false,
+        eyes: Some(Part {
+            file: "mmproj-Qwen3.5-0.8B-Q8_0.gguf",
+            url: "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-Qwen3.5-0.8B-Q8_0.gguf",
+            size: 115_923_616,
+            sha256: "6c956be1be0cedf25f0c0452c0ec3d084608a5207ffca064f28ced88ace4d84d",
+        }),
+        formats: false,
     },
 ];
 
@@ -65,7 +98,7 @@ const MAX_OUTPUT: usize = 2048;
 /// The helper program is stopped after this long without a request.
 pub const IDLE_SECS: u64 = 300;
 /// The context sizes the helper is started with: the smallest that fits the text (memory grows with it).
-const CONTEXTS: &[u32] = &[2048, 4096];
+const CONTEXTS: &[u32] = &[2048, 4096, 8192];
 
 pub fn catalog(id: &str) -> Option<&'static CatalogModel> {
     CATALOG.iter().find(|m| m.id == id)
@@ -121,6 +154,24 @@ pub fn is_downloaded(model: &str) -> bool {
     match catalog(model) {
         Some(m) => model_folder(model).join(m.file).metadata().is_ok_and(|md| md.len() == m.size),
         None => model_file(model).is_some_and(|p| p.is_file()),
+    }
+}
+
+/// The file that lets `model` see pictures, when it's been downloaded.
+pub fn eyes_file(model: &str) -> Option<PathBuf> {
+    let m = catalog(model).filter(|_| is_downloaded(model))?;
+    let eyes = m.eyes?;
+    let f = model_folder(model).join(eyes.file);
+    f.metadata().is_ok_and(|md| md.len() == eyes.size).then_some(f)
+}
+
+/// Deletes a downloaded model's files.
+pub fn delete_download(model: &str) {
+    let Some(m) = catalog(model) else { return };
+    let dir = model_folder(model);
+    stop_if_using(&dir.join(m.file));
+    for p in m.parts() {
+        let _ = std::fs::remove_file(dir.join(p.file));
     }
 }
 
@@ -183,65 +234,103 @@ fn move_cancelled(job: i32) -> bool {
     CANCELLED.lock().unwrap_or_else(|e| e.into_inner()).contains(&job)
 }
 
-/// Moves a downloaded catalog model into `to` (an existing folder). Within one drive this is instant; to another
-/// drive the file is copied with its checksum checked, and only then is the old copy deleted. `progress` gets
-/// (bytes copied, total). Returns the message to show; the caller records the new folder.
+/// Moves a downloaded catalog model (with the file that lets it see) into `to` (an existing folder). Within one drive
+/// this is instant; to another drive the files are copied with their checksums checked, and only then are the old
+/// copies deleted. `progress` gets (bytes copied, total). Returns the message to show; the caller records the new folder.
 pub fn move_model(job: i32, model: &str, to: &Path, mut progress: impl FnMut(u64, u64)) -> Result<String, String> {
-    use sha2::Digest;
-    use std::io::Write as _;
     let Some(m) = catalog(model) else { return Err("SnipBoard doesn't know that model.".into()) };
-    let from = model_folder(model).join(m.file);
-    let dest = to.join(m.file);
+    let from = model_folder(model);
     if !to.is_dir() {
         return Err(format!("There's no folder at {}.", to.display()));
     }
-    if from.parent().and_then(|p| p.canonicalize().ok()) == to.canonicalize().ok() {
+    if from.canonicalize().ok() == to.canonicalize().ok() {
         return Ok(format!("The model is already in {}.", to.display()));
     }
-    let have = from.metadata().is_ok_and(|md| md.len() == m.size);
+    let missing = m.missing(&from);
+    let have = |p: &Part| !missing.iter().any(|x| x.file == p.file);
     // A copy already in the new folder is used if it's the right file.
-    if dest.exists() {
-        if file_sha256(&dest).as_deref() != Some(m.sha256) {
-            return Err(format!("There's already a different file called {} in that folder, so nothing was moved.", m.file));
+    let mut there: Vec<Part> = Vec::new();
+    for p in m.parts().filter(|p| to.join(p.file).exists()) {
+        if file_sha256(&to.join(p.file)).as_deref() != Some(p.sha256) {
+            return Err(format!("There's already a different file called {} in that folder, so nothing was moved.", p.file));
         }
-        if have {
-            stop_if_using(&from);
-            let _ = std::fs::remove_file(&from);
-        }
-        return Ok(format!("The model is now used from {}.", to.display()));
+        there.push(p);
     }
-    if !have {
+    let is_there = |p: &Part| there.iter().any(|x| x.file == p.file);
+    let moving: Vec<Part> = m.parts().filter(|p| have(p) && !is_there(p)).collect();
+    if moving.is_empty() && !there.iter().any(|p| p.file == m.file) {
         // Nothing to move (not downloaded yet, or its folder isn't there): later downloads go to the new folder.
         return Ok(format!("The model will be stored in {}.", to.display()));
     }
-    stop_if_using(&from);
-    match std::fs::rename(&from, &dest) {
-        Ok(()) => return Ok(format!("Moved to {}.", to.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {}
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", to.display()))
-        }
-        Err(e) => return Err(format!("The model couldn't be moved: {e}")),
-    }
-    // Another drive: copy, check, then delete the old file.
-    if let Some(free) = free_space(to) {
-        if free < m.size + 200_000_000 {
-            return Err(format!(
+    stop_if_using(&from.join(m.file));
+    let old: Vec<PathBuf> = m.parts().filter(|p| have(p)).map(|p| from.join(p.file)).collect();
+    let total: u64 = moving.iter().map(|p| p.size).sum();
+    let mut copied: Vec<PathBuf> = Vec::new();
+    let mut renamed: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut before = 0;
+    let mut result = Ok(());
+    for p in &moving {
+        let (src, dest) = (from.join(p.file), to.join(p.file));
+        let free = free_space(to).unwrap_or(u64::MAX);
+        result = match std::fs::rename(&src, &dest) {
+            Ok(()) => {
+                renamed.push((src, dest));
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices && free < total - before + 200_000_000 => Err(format!(
                 "There isn't enough free space: the model needs {}, and {} is free in {}.",
-                size_text(m.size),
+                size_text(total),
                 size_text(free),
                 to.display()
-            ));
+            )),
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                copied.push(dest.clone());
+                copy_checked(job, &src, &dest, p, |done| progress(before + done, total))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", to.display())),
+            Err(e) => Err(format!("The model couldn't be moved: {e}")),
+        };
+        if result.is_err() {
+            break;
         }
+        before += p.size;
     }
-    let part = to.join(format!("{}.part", m.file));
+    CANCELLED.lock().unwrap_or_else(|e| e.into_inner()).retain(|j| *j != job);
+    if let Err(e) = result {
+        // Everything stays in the old folder.
+        for f in &copied {
+            let _ = std::fs::remove_file(f);
+        }
+        for (src, dest) in &renamed {
+            let _ = std::fs::rename(dest, src);
+        }
+        return Err(e);
+    }
+    for f in old {
+        let _ = std::fs::remove_file(f);
+    }
+    Ok(if moving.is_empty() {
+        format!("The model is now used from {}.", to.display())
+    } else if copied.is_empty() {
+        format!("Moved to {}.", to.display())
+    } else {
+        format!("Moved to {} (copied and checked).", to.display())
+    })
+}
+
+/// Copies a model file to another drive, checking what arrives.
+fn copy_checked(job: i32, from: &Path, dest: &Path, p: &Part, mut progress: impl FnMut(u64)) -> Result<(), String> {
+    use sha2::Digest;
+    use std::io::Write as _;
+    let part = dest.with_file_name(format!("{}.part", p.file));
+    let folder = || dest.parent().map(|d| d.display().to_string()).unwrap_or_default();
     let result = (|| -> Result<(), String> {
-        let mut src = std::fs::File::open(&from).map_err(|e| format!("The model couldn't be read: {e}"))?;
+        let mut src = std::fs::File::open(from).map_err(|e| format!("The model couldn't be read: {e}"))?;
         let mut out = std::fs::File::create(&part).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", to.display())
+                format!("SnipBoard isn't allowed to write in {}. Pick a folder of your own.", folder())
             } else {
-                format!("Couldn't write in {}: {e}", to.display())
+                format!("Couldn't write in {}: {e}", folder())
             }
         })?;
         let mut hasher = sha2::Sha256::new();
@@ -261,23 +350,20 @@ pub fn move_model(job: i32, model: &str, to: &Path, mut progress: impl FnMut(u64
             done += n as u64;
             if last.elapsed().as_millis() >= 250 {
                 last = Instant::now();
-                progress(done, m.size);
+                progress(done);
             }
         }
         out.sync_all().map_err(|e| format!("The model couldn't be copied: {e}"))?;
         let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if done != m.size || hex != m.sha256 {
+        if done != p.size || hex != p.sha256 {
             return Err("The copy came out damaged (its checksum didn't match), so it was deleted. The model is still in its old folder.".into());
         }
-        std::fs::rename(&part, &dest).map_err(|e| format!("The model couldn't be copied: {e}"))
+        std::fs::rename(&part, dest).map_err(|e| format!("The model couldn't be copied: {e}"))
     })();
-    CANCELLED.lock().unwrap_or_else(|e| e.into_inner()).retain(|j| *j != job);
-    if let Err(e) = result {
+    if result.is_err() {
         let _ = std::fs::remove_file(&part);
-        return Err(e);
     }
-    let _ = std::fs::remove_file(&from);
-    Ok(format!("Moved to {} (copied and checked).", to.display()))
+    result
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
@@ -329,9 +415,10 @@ pub fn output_cap(chars: usize) -> u32 {
     (2 * tokens_for(chars) + 128).clamp(512, MAX_OUTPUT) as u32
 }
 
-/// The context to start the helper with for a text of `chars` characters.
-pub fn context_for(chars: usize) -> u32 {
-    let need = tokens_for(chars) + 400 + output_cap(chars) as usize;
+/// The context to start the helper with for a text of `chars` characters. `extra`: tokens of a list of tools or a
+/// picture.
+pub fn context_for(chars: usize, extra: usize) -> u32 {
+    let need = tokens_for(chars) + 400 + extra + output_cap(chars) as usize;
     CONTEXTS.iter().copied().find(|c| *c as usize >= need).unwrap_or(*CONTEXTS.last().unwrap())
 }
 
@@ -384,6 +471,7 @@ struct Server {
     port: u16,
     key: String,
     model: PathBuf,
+    eyes: Option<PathBuf>,
     context: u32,
     last_used: Instant,
     log: PathBuf,
@@ -420,12 +508,12 @@ fn new_key() -> String {
 }
 
 /// Makes sure the helper is running `model` with room for `context` tokens; returns its port and key. Starting
-/// takes a moment: the caller waits for /health.
-pub fn ensure(model: &Path, context: u32) -> Result<(u16, String), String> {
+/// takes a moment: the caller waits for /health. `eyes`: the file that lets it see pictures, when the request has one.
+pub fn ensure(model: &Path, context: u32, eyes: Option<PathBuf>) -> Result<(u16, String), String> {
     let mut guard = SERVER.lock().unwrap();
     if let Some(s) = guard.as_mut() {
         let running = matches!(s.child.try_wait(), Ok(None));
-        if running && s.model == model && s.context >= context {
+        if running && s.model == model && s.context >= context && (eyes.is_none() || s.eyes == eyes) {
             s.last_used = Instant::now();
             return Ok((s.port, s.key.clone()));
         }
@@ -452,6 +540,9 @@ pub fn ensure(model: &Path, context: u32) -> Result<(u16, String), String> {
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err);
+    if let Some(e) = &eyes {
+        cmd.arg("--mmproj").arg(e);
+    }
     // The helper stops if SnipBoard ends in any way, even a crash.
     {
         use std::os::unix::process::CommandExt;
@@ -464,7 +555,7 @@ pub fn ensure(model: &Path, context: u32) -> Result<(u16, String), String> {
         }
     }
     let child = cmd.spawn().map_err(|e| format!("The built-in engine couldn't be started: {e}"))?;
-    *guard = Some(Server { child, port, key: key.clone(), model: model.to_path_buf(), context, last_used: Instant::now(), log });
+    *guard = Some(Server { child, port, key: key.clone(), model: model.to_path_buf(), eyes, context, last_used: Instant::now(), log });
     drop(guard);
     WATCHDOG.call_once(|| {
         std::thread::spawn(|| loop {
@@ -540,10 +631,13 @@ mod tests {
 
     #[test]
     fn contexts_grow_with_the_text() {
-        assert_eq!(context_for(60), 2048);
-        assert_eq!(context_for(1000), 2048);
-        assert_eq!(context_for(2000), 4096);
-        assert_eq!(context_for(MAX_CHARS), 4096);
+        assert_eq!(context_for(60, 0), 2048);
+        assert_eq!(context_for(1000, 0), 2048);
+        assert_eq!(context_for(2000, 0), 4096);
+        assert_eq!(context_for(MAX_CHARS, 0), 4096);
+        assert_eq!(context_for(60, 1200), 4096);
+        assert_eq!(context_for(0, 1400), 4096);
+        assert_eq!(context_for(MAX_CHARS, 1200), 8192);
         assert!(tokens_for(MAX_CHARS) + 400 + output_cap(MAX_CHARS) as usize <= 4096);
     }
 

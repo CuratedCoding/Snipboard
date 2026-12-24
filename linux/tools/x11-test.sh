@@ -125,8 +125,9 @@ if [ -n "$P" ]; then
 fi
 
 # ---- Stage 3: Settings ----
-# Settings is a page of the Snipper Interface ("SnipBoard"), 560 wide while it's shown.
-settings() { xdotool search --onlyvisible --name '^SnipBoard$' 2>/dev/null | head -1; }
+# Settings is a page of the Snipper Interface, 560 wide while it's shown, with the version in the title bar.
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+settings() { xdotool search --onlyvisible --name "^SnipBoard $VERSION\$" 2>/dev/null | head -1; }
 width() { xdotool getwindowgeometry --shell "$1" 2>/dev/null | sed -n 's/^WIDTH=//p'; }
 $BIN --settings --clipboard-store "$STORE" >/dev/null 2>&1
 sleep 1.5
@@ -274,16 +275,16 @@ if [ -n "$M" ] && [ -n "$P" ]; then
     eval "$(xdotool getwindowgeometry --shell "$M")"
     xdotool mousemove $((X + 474)) $((Y + 1)) click 1; sleep 0.8           # ··· (openbox: Y is 22 px low)
     xdotool mousemove $((X + 420)) $((Y + 75)) click 1; sleep 1.5          # Settings
-    check "the window's ··· menu opens Settings" "[ \"\$(width $M)\" = 560 ]"
+    check "the window's ··· menu opens Settings, with the version in the title bar" "[ \"\$(width $M)\" = 560 ] && [ \"\$(settings)\" = $M ]"
     key alt+F4; sleep 0.8
-    check "the X in Settings goes back to the start page instead of closing the window" "[ -n \"\$(mainwin)\" ] && [ \"\$(width $M)\" = 518 ]"
+    check "the X in Settings goes back to the start page instead of closing the window, and the title is SnipBoard again" "[ -n \"\$(mainwin)\" ] && [ -z \"\$(settings)\" ] && [ \"\$(width $M)\" = 518 ]"
     key alt+F4; sleep 0.6
     check "the X on the start page closes the window" "[ -z \"\$(mainwin)\" ]"
     $BIN --settings --clipboard-store "$STORE" >/dev/null 2>&1
     sleep 1.5
-    xdotool windowactivate --sync "$(mainwin)"; sleep 0.3
+    xdotool windowactivate --sync "$(settings)"; sleep 0.3
     key alt+F4; sleep 0.8
-    check "opened with no window open, the X in Settings closes the window" "[ -z \"\$(mainwin)\" ] && kill -0 $APP"
+    check "opened with no window open, the X in Settings closes the window" "[ -z \"\$(settings)\" ] && [ -z \"\$(mainwin)\" ] && kill -0 $APP"
 else
     check "the window and the clipboard open for the Settings checks" "false"
 fi

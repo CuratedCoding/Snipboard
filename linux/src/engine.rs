@@ -102,6 +102,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "dismissNotice"]
         fn dismiss_notice(self: Pin<&mut Clipboard>);
+        /// "Quit SnipBoard" in the tray menu: asks first (QuitDialog.qml). Nothing else that quits asks.
+        #[qsignal]
+        #[cxx_name = "quitAsked"]
+        fn quit_asked(self: Pin<&mut Clipboard>);
         #[qinvokable]
         fn quit(self: Pin<&mut Clipboard>);
 
@@ -189,6 +193,8 @@ pub struct ClipboardRust {
 
 thread_local! {
     static ICONS: std::cell::RefCell<HashMap<Uuid, String>> = std::cell::RefCell::new(HashMap::new());
+    /// The looks of tiles the AI box formatted (light and dark), which never change once made.
+    static LOOKS: std::cell::RefCell<HashMap<Uuid, (String, String)>> = std::cell::RefCell::new(HashMap::new());
 }
 
 fn parse_id(id: &QString) -> Option<Uuid> {
@@ -233,6 +239,23 @@ fn file_icon(s: &crate::clip::store::ClipStore, it: &ClipItem) -> String {
     url
 }
 
+/// The text in its look, for a tile the AI box formatted: (light theme, dark theme). Other apps' formatted copies
+/// show as plain text, as before.
+fn looks(s: &crate::clip::store::ClipStore, it: &ClipItem) -> (String, String) {
+    if !it.has_rich_text || it.source_app.as_deref() != Some(crate::SOURCE_AI) {
+        return Default::default();
+    }
+    if let Some(l) = LOOKS.with(|c| c.borrow().get(&it.id).cloned()) {
+        return l;
+    }
+    let snap = s.snapshot(it);
+    let html = snap.data(crate::clip::model::HTML).map(String::from_utf8_lossy).unwrap_or_default();
+    let e = crate::restyle::editor(&snap.plain_text().unwrap_or_default(), Some(&html), true, "");
+    let l = if e.is_formatted() { (e.tile_html(false), e.tile_html(true)) } else { Default::default() };
+    LOOKS.with(|c| c.borrow_mut().insert(it.id, l.clone()));
+    l
+}
+
 /// Preview text as shown: blank space trimmed, tabs as spaces, at most 400 characters.
 fn display_text(it: &ClipItem) -> String {
     let t = it.preview.replace('\t', "    ");
@@ -256,7 +279,10 @@ fn row(s: &crate::clip::store::ClipStore, it: &ClipItem) -> serde_json::Value {
         (Some(w), Some(h)) if h > 0 => w as f64 / h as f64,
         _ => 1.5,
     };
+    let (light, dark) = looks(s, it);
     json!({
+        "lookLight": light,
+        "lookDark": dark,
         "itemId": it.id.to_string(),
         "kind": it.kind.key(),
         "pinned": it.pinned,

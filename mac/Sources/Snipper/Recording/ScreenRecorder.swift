@@ -394,7 +394,9 @@ final class RecordingToolbarView: NSView {
         mic.tooltipText = recorder.micOn ? "Mute microphone" : "Unmute microphone"
         sys.isToggled = !recorder.systemAudioOn
         sys.tooltipText = recorder.systemAudioOn ? "Mute system audio" : "Unmute system audio"
-        mic.isEnabled = st == .ready
+        let micDenied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
+        mic.isEnabled = st == .ready && !micDenied
+        if micDenied { mic.tooltipText = Permissions.needs(.microphone) }
         sys.isEnabled = st == .ready
         let y: CGFloat = 8
         if live {

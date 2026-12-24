@@ -23,6 +23,9 @@ Item {
     property var screens: []
     property var windows: []
     property int barScreen: 0
+    // Toolbars moved by their grip during this capture: {home screen: {screen, x, y}}, the corner in that screen's
+    // coordinates. Every capture starts with them back at the top centre.
+    property var barMoves: ({})
     property string mode: "rectangle"
     property bool quickMarkup: false
     property bool colorPicker: false
@@ -87,6 +90,7 @@ Item {
         mode = cfg.mode
         quickMarkup = false
         colorPicker = false
+        barMoves = {}
         let hid = false
         hiddenMain = false
         if (mainWin && mainWin.visible) { mainWin.hide(); hiddenMain = true; hid = true }
@@ -137,6 +141,27 @@ Item {
             const o = overlays.objectAt(i)
             if (o) f(o)
         }
+    }
+    // The grip of `home`'s toolbar was dragged to (px, py) in overlay ov, which can be outside it: the pointer is then
+    // on another screen. The toolbar stays whole on the screen the pointer is on. Works in real pixels, because
+    // screens keep their real corner but are measured in scaled units.
+    function moveBar(home, ov, px, py, grab, w, h) {
+        const gx = ov.scr.x + px * ov.pxScale, gy = ov.scr.y + py * ov.pxScale
+        const old = barMoves[home]
+        let s = screens.find(t => t.index === (old ? old.screen : home))
+        for (const t of screens) {
+            if (gx >= t.x && gx < t.x + t.pw && gy >= t.y && gy < t.y + t.ph) { s = t; break }
+        }
+        if (!s) return
+        const k = s.w > 0 ? s.pw / s.w : 1
+        const x = Math.round(Math.max(0, Math.min((gx - s.x) / k - grab.x, s.w - w)))
+        const y = Math.round(Math.max(0, Math.min((gy - s.y) / k - grab.y, s.h - h)))
+        barMoves = Object.assign({}, barMoves, { [home]: { screen: s.index, x: x, y: y } })
+    }
+    // Let go on another screen: the keyboard (Esc, a menu's keys) follows the toolbar there.
+    function barDropped(home) {
+        const m = barMoves[home]
+        if (m) eachOverlay(o => { if (o.scr.index === m.screen) o.takeKeyboard() })
     }
     function refreshOverlays() { eachOverlay(o => o.reset()) }
 
