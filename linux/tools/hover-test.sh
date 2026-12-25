@@ -1,5 +1,6 @@
 # The full text beside the panel when the mouse rests on a cut-off tile. Private display :95, throwaway history.
 cd "$(dirname "$0")/.."
+BIN=${BIN:-target/release/snipboard}
 T=$(mktemp -d /tmp/sbhover.XXXX); export HOME=$T XDG_CONFIG_HOME=$T/c XDG_CACHE_HOME=$T/k XDG_DATA_HOME=$T/d XDG_RUNTIME_DIR=$T/r DISPLAY=:95 QT_QPA_PLATFORM=xcb LANG=C.UTF-8
 mkdir -p $T/c $T/k $T/d $T/r; chmod 700 $T/r
 O=target/hover-test; rm -rf $O; mkdir -p $O
@@ -7,7 +8,7 @@ Xvfb :95 -screen 0 1280x900x24 -nolisten tcp >/dev/null 2>&1 & V=$!
 A= W=
 trap 'kill $A $W 2>/dev/null; sleep 0.3; kill $V 2>/dev/null; rm -rf $T' EXIT
 sleep 1; openbox >/dev/null 2>&1 & W=$!
-sleep 1; target/release/snipboard --background --clipboard-store $T/s >$O/run.log 2>&1 & A=$!
+sleep 1; $BIN --background --clipboard-store $T/s >$O/run.log 2>&1 & A=$!
 sleep 3
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
@@ -20,7 +21,7 @@ cp1 'One short line'
 cp1 'A long paragraph that goes on and on without any line breaks so that it has to be wrapped by the tile itself, again and again, until there is no room left for the rest of it and the end of the text has to be left out of the picture entirely, whatever it says there, which nobody can see.'
 cp1 'I never worry about\ndiets. The only carrots\nthat interest me are the\nnumber you get in a\ndiamond.'
 xdotool mousemove 5 5
-target/release/snipboard --clipboard --clipboard-store $T/s >/dev/null 2>&1; sleep 1.5
+$BIN --clipboard --clipboard-store $T/s >/dev/null 2>&1; sleep 1.5
 P=$(panel); eval "$(xdotool getwindowgeometry --shell $P)"; echo "panel $X,$Y ${WIDTH}x$HEIGHT"
 at() { xdotool mousemove $((X + 120)) $((Y + $1)); sleep 0.05; xdotool mousemove $((X + 124)) $((Y + $1 + 1)); }
 check "nothing beside the panel at first" "[ -z \"\$(full)\" ]"

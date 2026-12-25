@@ -66,6 +66,9 @@ pub mod qobject {
         #[cxx_name = "copyRendered"]
         fn copy_rendered(self: Pin<&mut Snipper>, path: &QString, tag: &QString) -> bool;
         #[qinvokable]
+        #[cxx_name = "savePicture"]
+        fn save_picture(self: &Snipper, path: &QString, data_url: &QString) -> bool;
+        #[qinvokable]
         #[cxx_name = "tempPath"]
         fn temp_path(self: &Snipper, name: &QString) -> QString;
         #[qinvokable]
@@ -437,6 +440,13 @@ impl qobject::Snipper {
         let _ = std::fs::remove_file(&p);
         let tag = tag.to_string();
         copy_png(png, (!tag.is_empty()).then_some(tag))
+    }
+
+    /// Writes the editor's finished picture (a "data:image/…;base64," address) to a file.
+    pub fn save_picture(&self, path: &QString, data_url: &QString) -> bool {
+        let url = data_url.to_string();
+        let picture = url.split_once(";base64,").and_then(|(_, d)| crate::format::from_base64(d)).filter(|p| !p.is_empty());
+        picture.is_some_and(|p| std::fs::write(path.to_string(), p).is_ok())
     }
 
     /// A private scratch file for the editor (in the runtime folder, removed with the session).

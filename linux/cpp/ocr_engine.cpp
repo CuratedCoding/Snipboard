@@ -1,10 +1,11 @@
 #include "snipboard/cpp/ocr_engine.h"
 
 #define ORT_API_MANUAL_INIT
-#include <onnxruntime/onnxruntime_cxx_api.h>
+#include <onnxruntime_cxx_api.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <memory>
 #include <stdexcept>
@@ -24,19 +25,21 @@ struct Engine {
 // Never freed: it lasts as long as the helper process.
 Engine *g_engine = nullptr;
 
-void init_api() {
+void init_api(const std::string &path) {
     static bool ready = false;
     if (ready) return;
-    void *lib = nullptr;
-    for (const char *name : {"libonnxruntime.so.1.21", "libonnxruntime.so.1", "libonnxruntime.so"}) {
-        lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-        if (lib) break;
+    // Microsoft's build sends usage reports to Microsoft unless this is set before it loads. Nothing about what
+    // SnipBoard reads may leave the computer.
+    setenv("ORT_DISABLE_TELEMETRY", "1", 1);
+    void *lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!lib) {
+        const char *why = dlerror();
+        throw std::runtime_error(why ? why : "ONNX Runtime can't be opened");
     }
-    if (!lib) throw std::runtime_error("ONNX Runtime isn't installed (the libonnxruntime1.21 package)");
     using GetBase = const OrtApiBase *(*)();
     auto get = reinterpret_cast<GetBase>(dlsym(lib, "OrtGetApiBase"));
     const OrtApi *api = get ? get()->GetApi(ORT_API_VERSION) : nullptr;
-    if (!api) throw std::runtime_error("this ONNX Runtime is too old for SnipBoard");
+    if (!api) throw std::runtime_error("this isn't the ONNX Runtime SnipBoard was built with");
     Ort::InitApi(api);
     ready = true;
 }
@@ -69,9 +72,9 @@ Ort::Value run(Model &m, rust::Slice<const float> data, std::array<std::int64_t,
 
 } // namespace
 
-void ocr_open(rust::Str det_path, rust::Str rec_path) {
+void ocr_open(rust::Str library, rust::Str det_path, rust::Str rec_path) {
     if (g_engine) return;
-    init_api();
+    init_api(std::string(library));
     auto e = std::make_unique<Engine>();
     // Finding uses every processor core; reading one, because several pieces are read at once.
     e->det = load(e->env, std::string(det_path), 0);

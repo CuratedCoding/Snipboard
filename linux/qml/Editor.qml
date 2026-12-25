@@ -335,7 +335,10 @@ Item {
         if (!dirty && canvas.isImageLoaded(baseUrl)) f()
         else afterPaint.push(f)
     }
-    function renderTo(path) { return canvas.save(path) }
+    // Not canvas.save(): it takes a path in some versions of Qt and a file address in others.
+    function renderTo(path) {
+        return snipper.savePicture(path, canvas.toDataURL(/\.jpe?g$/i.test(path) ? "image/jpeg" : "image/png"))
+    }
 
     function copyToClipboard(tag, banner) {
         if (!loaded) return

@@ -20,12 +20,18 @@ sudo apt install ./snipboard_*.deb
 
 ## Build
 
-You need Rust, `cargo-deb`, a C++ compiler, CMake, the Qt 6 development packages (base, declarative), ONNX Runtime's development package, and Python 3 with PyYAML. Run everything in this folder.
+You need Rust, `cargo-deb`, a C++ compiler, CMake, the Qt 6 development packages (base, declarative), and Python 3 with PyYAML. Run everything in this folder.
 
 1. Get the text reader's models:
 
    ```bash
    tools/get-ocr-models.sh
+   ```
+
+   and ONNX Runtime, which runs them (Microsoft's own build, included in the package):
+
+   ```bash
+   tools/get-onnxruntime.sh
    ```
 
 2. Get llama.cpp, which runs the optional built-in AI model, and build it:

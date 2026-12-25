@@ -148,7 +148,7 @@ pub mod ffi {
     // Reading text (cpp/ocr_engine.cpp).
     unsafe extern "C++" {
         include!("snipboard/cpp/ocr_engine.h");
-        fn ocr_open(det_path: &str, rec_path: &str) -> Result<()>;
+        fn ocr_open(library: &str, det_path: &str, rec_path: &str) -> Result<()>;
         fn ocr_detect(data: &[f32], h: i32, w: i32) -> Result<Vec<f32>>;
         fn ocr_read(data: &[f32], n: i32, w: i32, plain: &[i32], ids: &mut Vec<i32>, probs: &mut Vec<f32>, plains: &mut Vec<f32>) -> Result<i32>;
     }

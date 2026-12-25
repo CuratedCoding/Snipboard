@@ -1,13 +1,13 @@
 //! SnipBoard's main text reader: PP-OCRv6 small (PaddleOCR, Apache 2.0), two models run on this computer by ONNX
 //! Runtime. The first finds where the text is, the second reads each piece. The steps before and after the models
 //! follow PaddleOCR and RapidOCR (both Apache 2.0), checked against RapidOCR's results picture by picture.
-//! Tesseract (ocr.rs) reads the languages these models don't know, and steps in when they find nothing.
+//! Tesseract (ocr.rs) reads the languages these models don't know, and steps in when they find nothing;
+//! it doesn't replace them when they can't run.
 
 //!
 //! The models run in a helper process (`snipboard --read-text`), started when a reading is wanted and ended when none
 //! has been for a while: their memory goes back completely, and a fault in the library can't take the clipboard
-//! down with it. (Debian's ONNX Runtime 1.21 also prints a thousand harmless lines as it starts, and crashes as it
-//! ends; neither matters in a helper.)
+//! down with it. (ONNX Runtime comes with SnipBoard: see library().)
 
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::path::PathBuf;
@@ -105,8 +105,31 @@ fn models_dir() -> PathBuf {
     std::env::var_os("SNIPBOARD_OCR_MODELS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/share/snipboard/ocr"))
 }
 
+/// SnipBoard's own ONNX Runtime: SNIPBOARD_ORT_DIR's (for tests), the installed one, or the one in vendor/. Never the
+/// computer's: its version changes from one Linux to the next.
+fn library() -> PathBuf {
+    let name = "libonnxruntime.so.1";
+    if let Some(d) = std::env::var_os("SNIPBOARD_ORT_DIR") {
+        return PathBuf::from(d).join(name);
+    }
+    let installed = PathBuf::from("/usr/lib/snipboard/onnxruntime").join(name);
+    let dev = std::env::current_exe().ok().and_then(|e| Some(e.ancestors().nth(3)?.join("vendor/onnxruntime/lib").join(name)));
+    match dev {
+        Some(d) if !installed.is_file() && d.is_file() => d,
+        _ => installed,
+    }
+}
+
 pub fn installed() -> bool {
-    models_dir().join("PP-OCRv6_small_rec.onnx").is_file()
+    models_dir().join("PP-OCRv6_small_rec.onnx").is_file() && library().is_file()
+}
+
+/// Why a picture wasn't read.
+pub enum Fault {
+    /// The reader can't run at all: part of SnipBoard is missing or damaged.
+    Broken(String),
+    /// It gave up on this picture.
+    Picture(String),
 }
 
 /// The helper is ended when nothing has been read for this long.
@@ -232,16 +255,20 @@ pub fn warm_up(language: String) {
     });
 }
 
+fn read_with(slot: &mut Option<Helper>, pic: &Picture) -> Result<Vec<Line>, Fault> {
+    started(slot).map_err(Fault::Broken)?.read(pic).map_err(Fault::Picture)
+}
+
 /// Reads the picture: every piece of text found, as a line of words with their places in the picture's pixels.
-pub fn read(pic: &Picture) -> Result<Vec<Line>, String> {
+pub fn read(pic: &Picture) -> Result<Vec<Line>, Fault> {
     let mut slot = lock();
     let (was_running, began) = (slot.is_some(), Instant::now());
-    let mut res = started(&mut slot).and_then(|h| h.read(pic));
+    let mut res = read_with(&mut slot, pic);
     if res.is_err() {
         *slot = None;
         // One that had been waiting may have been ended by something else meanwhile: once more with a new one.
         if was_running && began.elapsed() < Duration::from_secs(5) {
-            res = started(&mut slot).and_then(|h| h.read(pic));
+            res = read_with(&mut slot, pic);
             if res.is_err() {
                 *slot = None;
             }
@@ -259,7 +286,7 @@ pub fn helper() -> ! {
     };
     let d = models_dir();
     let p = |n: &str| d.join(n).to_string_lossy().to_string();
-    match ffi::ocr_open(&p("PP-OCRv6_small_det.onnx"), &p("PP-OCRv6_small_rec.onnx")) {
+    match ffi::ocr_open(&library().to_string_lossy(), &p("PP-OCRv6_small_det.onnx"), &p("PP-OCRv6_small_rec.onnx")) {
         Ok(()) => say(json!({"ready": true})),
         Err(e) => say(json!({"error": e.to_string()})),
     }
@@ -283,7 +310,7 @@ pub fn helper() -> ! {
             Err(e) => json!({"error": e}),
         });
     }
-    // Not the usual way out: Debian's ONNX Runtime crashes while tidying up.
+    // Straight out: there's nothing to save, and some builds of ONNX Runtime crash while tidying up.
     unsafe { libc::_exit(0) }
 }
 

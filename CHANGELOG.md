@@ -2,6 +2,12 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Linux 0.10.3 (2026-12-24)
+
+- **Installs on Kali and on Debian testing and unstable.** ONNX Runtime, which runs the text reader, is now part of the package, so SnipBoard no longer needs one particular version from the system. The download is about 9 MB larger.
+- **The text reader always uses that copy**, with Microsoft's usage reports switched off. If its files are damaged or missing, Text Extractor says so instead of letting Tesseract guess. Tesseract still reads the languages the main reader doesn't know.
+- **The editor works with newer versions of Qt.** On those systems, marked-up snips were copied without the markings, and Save as and Scan text failed.
+
 ## Linux 0.10.2 (2026-12-23)
 
 - **Downloading the built-in model works again.** The window that asks where to store it now opens in SnipBoard's own models folder, and Choose works there straight away. In KDE it opened in the home folder instead, because the models folder is inside a hidden one; elsewhere its Open button stayed grey.

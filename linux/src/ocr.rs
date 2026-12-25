@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::ppocr::{self, Picture};
+use crate::ppocr::{self, Fault, Picture};
 use crate::snipper::OcrOptions;
 
 /// What the text is wanted for (PowerToys: OcrCaptureMode).
@@ -493,7 +493,11 @@ pub fn read(pic: &Picture, pixel_ratio: f64, table: bool, joined: bool, quick: b
             // Nothing found: Tesseract sees some lone characters PP-OCR misses, but also makes words out of
             // pictures, so only what it's sure of counts.
             Ok(_) => sure = true,
-            Err(e) => eprintln!("SnipBoard: PP-OCR can't be used, so Tesseract reads the text: {e}"),
+            Err(Fault::Broken(e)) => {
+                eprintln!("SnipBoard: the text reader can't start: {e}");
+                return Err("SnipBoard's text reader can't start. Reinstall SnipBoard to repair it.".into());
+            }
+            Err(Fault::Picture(e)) => eprintln!("SnipBoard: PP-OCR couldn't read this picture, so Tesseract does: {e}"),
         }
     }
     let scale = upscale_for(pic.w as u32, pic.h as u32, pixel_ratio);

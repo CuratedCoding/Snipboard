@@ -556,7 +556,11 @@ impl qobject::Clipboard {
             state::shortcut_problem("snip").unwrap_or_else(|| "working".into()),
             s.text_extractor_shortcut,
             state::shortcut_problem("textExtractor").unwrap_or_else(|| "working".into()),
-            if crate::ppocr::reads(&languages) && crate::ppocr::installed() { "PP-OCRv6, then Tesseract" } else { "Tesseract" },
+            match (crate::ppocr::reads(&languages), crate::ppocr::installed()) {
+                (true, true) => "PP-OCRv6, then Tesseract",
+                (true, false) => "files missing (reinstall SnipBoard)",
+                (false, _) => "Tesseract",
+            },
             if languages.is_empty() { "none installed" } else { &languages },
             if crate::autostart::is_on() { "yes" } else { "no" },
             if state::tray_shown() { "shown" } else { "not available" },

@@ -212,6 +212,34 @@ SOFTWARE.
                   _   _          ___ _      _   ___
 ```
 
+### ONNX Runtime
+
+Runs the text reader's models. The Linux package includes Microsoft's own build for Linux x64, version 1.32.0, unchanged (https://github.com/microsoft/onnxruntime). SnipBoard always switches off the usage reports that build can send to Microsoft. The notices for the parts ONNX Runtime itself includes are installed with it, in `/usr/share/doc/snipboard/onnxruntime-ThirdPartyNotices.txt`.
+
+```
+MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### PaddleOCR and RapidOCR
 
 The text reader uses the PP-OCRv6 small models from PaddleOCR (https://github.com/PaddlePaddle/PaddleOCR), Copyright (c) PaddlePaddle Authors, unchanged and included in the Linux package. The steps around them follow PaddleOCR and RapidOCR (https://github.com/RapidAI/RapidOCR). Both are under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
@@ -221,7 +249,6 @@ The text reader uses the PP-OCRv6 small models from PaddleOCR (https://github.co
 | Component | License |
 |---|---|
 | Qt 6 (https://www.qt.io) | GNU LGPL version 3 / GNU GPL |
-| ONNX Runtime (https://onnxruntime.ai) | MIT |
 | Tesseract (https://github.com/tesseract-ocr/tesseract) | Apache License 2.0 |
 | Qwen3 1.7B and Qwen3.5 0.8B, downloaded only if you choose the built-in model (https://huggingface.co/Qwen) | Apache License 2.0 |
 

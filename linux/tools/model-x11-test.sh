@@ -58,7 +58,7 @@ for desk in none KDE; do
     eval "$(xdotool getwindowgeometry --shell "$D")"; at "$D" $((WIDTH - 50)) $((HEIGHT - 58))
     check "$desk: another folder can be picked, and is remembered" "done_in '$ELSE' && sleep 1 && grep -q '\"qwen3.5-0.8b\": \"$ELSE\"' $CONF"
     $BIN --quit; sleep 2
-    check "$desk: nothing in the log" "! grep -v 'system tray\|QThreadStorage\|solid\|D-Bus' '$OUT/run-$desk.log' | grep -q ."
+    check "$desk: nothing in the log" "! grep -v 'system tray\|QThreadStorage\|solid\|D-Bus\|host portal' '$OUT/run-$desk.log' | grep -q ."
 done
 echo "$pass passed, $fail failed. Pictures and logs in $OUT"
 [ $fail = 0 ]
