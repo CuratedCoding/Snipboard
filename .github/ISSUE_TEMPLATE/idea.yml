@@ -1,0 +1,20 @@
+name: An idea
+description: Suggest a new feature or a change
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: computer
+    attributes:
+      label: For which version
+      multiple: true
+      options:
+        - Mac with an Apple chip
+        - Mac with an Intel processor
+        - Linux
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like SnipBoard to do, and why?
+    validations:
+      required: true
