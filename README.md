@@ -7,9 +7,13 @@ A clipboard history, snipping tool and text extractor in one app, for macOS and 
 - **Text Extractor:** drag over any text on the screen to copy it. It's read on your own computer.
 - **AI (optional):** rewrite copied text, change its fonts and styles, make lists, put a picture on it, or answer questions about the text in a copied picture. On Macs with an Apple chip it uses Apple Intelligence. On Intel Macs and Linux it uses Ollama, LM Studio, any OpenAI-compatible server, or a small built-in model that runs on your computer.
 
-![Taking a snip: the screen dims, and the part you drag over stays bright](docs/images/mac-snip.png)
+![The SnipBoard window on a Mac desktop, ready to start a snip](docs/images/mac-window.webp)
 
 ## What it looks like
+
+### Taking a snip
+
+![Taking a snip: the screen dims, and the part you drag over stays bright](docs/images/mac-snip.png)
 
 ### Clipboard
 
@@ -39,7 +43,7 @@ Light and dark, and picking several items to paste in the order you choose.
 
 On a Mac with an Apple chip, on an Intel Mac, and on Linux.
 
-The pictures are drawn by the app itself, with made-up contents.
+Apart from the first one, the pictures are drawn by the app itself, with made-up contents.
 
 ## Versions
 
