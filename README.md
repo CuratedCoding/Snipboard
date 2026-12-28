@@ -43,8 +43,6 @@ Light and dark, and picking several items to paste in the order you choose.
 
 On a Mac with an Apple chip, on an Intel Mac, and on Linux.
 
-Apart from the first one, the pictures are drawn by the app itself, with made-up contents.
-
 ## Versions
 
 | | Folder | Written in | Version |
