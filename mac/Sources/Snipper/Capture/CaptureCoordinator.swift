@@ -47,7 +47,7 @@ final class CaptureCoordinator {
         recordMode = AppSettings.shared.recordMode
         quickMarkup = false
         colorPicker = false
-        // SnipBoard hides its own window while snipping.
+        // Hide our own window while snipping so it stays out of the picture.
         if let w = MainWindowController.shared?.window, w.isVisible {
             w.orderOut(nil)
             hiddenMainWindow = true
@@ -55,7 +55,7 @@ final class CaptureCoordinator {
             hiddenMainWindow = false
         }
         if delay > 0 {
-            // No countdown is drawn: a delayed snip just waits.
+            // A delayed snip just waits: no countdown is drawn.
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in self?.freezeAndShow() }
         } else {
             // Give the hidden window a moment to leave the screen before freezing it.
@@ -291,7 +291,8 @@ final class CaptureCoordinator {
 }
 
 enum EditorWindows {
-    /// Opens a capture in the main window, or in a new window when "Multiple windows" is on.
+    /// Opens a capture in the main window, or in a new window when "Multiple windows" is on
+    /// (off by default: new captures go into the window that is already open).
     static func open(image: CGImage, scale: CGFloat) {
         if AppSettings.shared.multipleWindows, let main = MainWindowController.shared, case .editor = main.page {
             let c = MainWindowController.make()

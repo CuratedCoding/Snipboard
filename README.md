@@ -47,7 +47,7 @@ On a Mac with an Apple chip, on an Intel Mac, and on Linux.
 
 | | Folder | Written in | Version |
 |---|---|---|---|
-| macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.3.2 |
+| macOS 14 or later, Apple chip or Intel | [`mac`](mac) | Swift | 2.3.3 |
 | Debian 13 with KDE Plasma (X11) | [`linux`](linux) | Rust and Qt 6 | 0.10.3 |
 
 ## Install

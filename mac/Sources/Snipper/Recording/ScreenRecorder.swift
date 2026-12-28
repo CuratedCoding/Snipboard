@@ -77,7 +77,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func start() {
         guard state == .ready, let screen else { return }
         toolbar?.refresh()
-        // 3-second countdown before recording: estimated.
+        // 3-second countdown before recording starts.
         CountdownWindow.run(seconds: 3) { [weak self] in self?.beginStream(screen: screen) }
     }
 
@@ -235,8 +235,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         reportFailure(error, saved: false)
     }
 
-    /// Error messages: one for when part of the recording was kept (progress saved), one for when
-    /// nothing was (wait, then try again). Both are error-severity banners with a closable button and a feedback action.
+    /// Error messages for a stopped recording: when part of the recording was kept, the message
+    /// says the progress was saved; when nothing was kept, it asks the user to wait and try again.
     static func failureText(saved: Bool) -> (title: String, message: String) {
         saved ? ("Recording stopped", "Something happened, and we've stopped recording. Your progress was saved.")
               : ("Recording stopped", "Something happened, and we've stopped recording. Wait a bit, then try again.")
@@ -307,7 +307,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        // Keep what was recorded so far and report it.
+        // Keep what was recorded so far and report the error.
         DispatchQueue.main.async { if self.state != .idle { self.finishWriting(discard: false, failure: error) } }
     }
 }

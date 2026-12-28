@@ -72,6 +72,9 @@ extension Notification.Name {
 }
 
 /// Persistent preferences. Defaults follow the Windows Snipping Tool's settings.
+/// The auto-save keys use PascalCase names: AutoSaveScreenshots, AutoSaveRecordings,
+/// AutoSaveScreenshotsLocation, AutoSaveRecordingsLocation, AutoSaveImageFilePrefix,
+/// AutoSaveRecordingFilePrefix.
 final class AppSettings {
     static let shared = AppSettings()
     /// When set (picture runs with --screenshot), settings live in a throwaway domain so a

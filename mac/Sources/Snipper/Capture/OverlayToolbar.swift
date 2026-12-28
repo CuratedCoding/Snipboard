@@ -263,9 +263,9 @@ final class OverlayToolbarView: NSView {
 
 enum AutoSaveOutcome { case saved, failed, off }
 
-/// Notification after a snip taken with the shortcut, like a Windows one: the snip as a
-/// "hero" image on top, two text lines chosen by the auto-save result, and one "Markup and share"
-/// button. Clicking the toast or the button opens the editor.
+/// Notification after a snip taken with the shortcut: the snip as a "hero" image on top, two text
+/// lines chosen by the auto-save result (saved, failed to save, or auto-save off), and one
+/// "Markup and share" button. Clicking the toast or the button opens the editor.
 final class ToastWindow: NSPanel {
     private static var current: ToastWindow?
     private var onClick: (() -> Void)?

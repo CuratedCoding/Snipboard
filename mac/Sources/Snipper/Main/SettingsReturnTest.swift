@@ -46,6 +46,13 @@ final class SettingsReturnTest: NSObject, NSApplicationDelegate {
         c.closeClipboard()
         check(isPage(c, "editor"), "the clipboard page still goes back to the snip afterwards")
 
+        // The window's X with a snip showing: reopening shows the empty start page (the snip stays in history).
+        c.window!.performClose(nil)
+        check(!c.window!.isVisible, "X with a snip: the window closes")
+        c.showWindow(nil)
+        check(isPage(c, "landing") && c.root.editor.isHidden, "X with a snip: reopening shows the start page")
+        c.showEditor(image: img.cgImage(forProposedRect: nil, context: nil, hints: nil)!, scale: 1)
+
         // Opened with no window showing (menu bar, Text Extractor): the X closes the window.
         c.window!.close()
         check(!c.window!.isVisible, "window closed")

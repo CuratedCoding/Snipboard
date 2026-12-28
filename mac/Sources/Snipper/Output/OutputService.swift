@@ -4,13 +4,14 @@ import UniformTypeIdentifiers
 enum OutputService {
     // MARK: Clipboard
 
-    /// Retry rule: while the clipboard is busy, wait 10 ms << attempt and try again; give up when attempt + 1 == 8.
-    static let clipboardMaxAttempts = 8
-    static let clipboardBaseDelayMs = 10
+    /// Another app can hold the clipboard for a moment, so a failed write is retried briefly:
+    /// up to 5 attempts, a fixed 50 ms apart.
+    static let clipboardMaxAttempts = 5
+    static let clipboardRetryDelayMsFixed = 50
 
-    static func clipboardRetryDelayMs(attempt: Int) -> Int { clipboardBaseDelayMs << attempt }
+    static func clipboardRetryDelayMs(attempt: Int) -> Int { clipboardRetryDelayMsFixed }
 
-    /// Runs a clipboard write, retrying with that back-off when it reports failure.
+    /// Runs a clipboard write, retrying briefly when it reports failure.
     static func writeWithRetry(attempt: Int = 0, _ write: @escaping () -> Bool) {
         if write() { return }
         guard attempt + 1 != clipboardMaxAttempts else {
@@ -65,7 +66,7 @@ enum OutputService {
         NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
-    /// "Screenshot 2026-11-08 184512.png".
+    /// "Screenshot 2026-11-08 184512.png": the prefix, then the date and time, then the extension.
     static func timestampedName(prefix: String, ext: String, date: Date = Date()) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return String(format: "%@ %04d-%02d-%02d %02d%02d%02d.%@", prefix, c.year ?? 0, c.month ?? 0, c.day ?? 0,
@@ -83,7 +84,7 @@ enum OutputService {
         return url
     }
 
-    /// Auto-save of the original (unedited) screenshot, like "Automatically save original screenshots".
+    /// Auto-save of the unedited screenshot, like "Automatically save original screenshots".
     @discardableResult
     static func autoSave(image: CGImage) -> URL? {
         let folder = AppSettings.shared.screenshotsFolder

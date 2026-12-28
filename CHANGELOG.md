@@ -2,6 +2,12 @@
 
 The Mac and Linux versions have their own version numbers. Every change published here gets a new one.
 
+## Mac 2.3.3 (2026-12-27)
+
+- **Launch links have clearer error messages**, such as "The link doesn't say which snipping area to use.", and a delay of up to 60 seconds (was 30). The snipping area in a `clippingMode` link can be written in any letter case.
+- **Copying waits a little differently** when another app is holding the clipboard: up to 5 tries, 50 ms apart.
+- **Tidier code comments.** Nothing else you see or use has changed.
+
 ## Linux 0.10.3 (2026-12-24)
 
 - **Installs on Kali and on Debian testing and unstable.** ONNX Runtime, which runs the text reader, is now part of the package, so SnipBoard no longer needs one particular version from the system. The download is about 9 MB larger.

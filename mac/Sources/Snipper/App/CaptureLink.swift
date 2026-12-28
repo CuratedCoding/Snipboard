@@ -1,11 +1,14 @@
 import AppKit
 
-/// Launch links with a `snipboard:` scheme, like the `ms-screenclip:` links on Windows.
+/// Launch links. The link forms follow Microsoft's publicly documented Snipping Tool launch links
+/// (https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-snipping-tool), with
+/// SnipBoard's own error wording and limits.
 ///
+/// Supported forms:
 /// * `capture?type=snapshot|recording|textExtractor&clippingMode=...&delayInSeconds=N`.
 ///   delayInSeconds is read in base 10 and only used when the whole value is a number and
-///   1 <= N <= 30.
-/// * clippingMode values "Rectangle" and "Freeform" (exact match).
+///   1 <= N <= 60; anything else is ignored (0).
+/// * clippingMode values "Rectangle" and "Freeform" (any letter case).
 /// * `capture/image?<mode>` with exactly one of rectangle, freeform, window, fullscreen,
 ///   no values on the modes, liveannotation only with rectangle; `capture/video` for recordings.
 struct CaptureLink: Equatable {
@@ -16,22 +19,22 @@ struct CaptureLink: Equatable {
     var liveAnnotation = false
 
     static let scheme = "snipboard"
-    static let maxDelay = 30
+    static let maxDelay = 60
 
     enum ParseError: Error, Equatable, CustomStringConvertible {
         case moreThanOneMode, valuesOnModes, liveAnnotationNeedsRectangle, noValidMode, unknownCommand
         var description: String {
             switch self {
-            case .moreThanOneMode: return "Error: More than one mode is set. Only one mode should be set at a time."
-            case .valuesOnModes: return "Error: No values should be provided with the snipping modes."
-            case .liveAnnotationNeedsRectangle: return "Error: Live annotation is only supported with rectangle mode."
-            case .noValidMode: return "Error: No valid snipping mode was set."
-            case .unknownCommand: return "Unknown command."
+            case .moreThanOneMode: return "Choose just one snipping area in the link."
+            case .valuesOnModes: return "A snipping area in the link can't have a value."
+            case .liveAnnotationNeedsRectangle: return "Quick markup in a link only works with the rectangle area."
+            case .noValidMode: return "The link doesn't say which snipping area to use."
+            case .unknownCommand: return "SnipBoard doesn't recognize this link."
             }
         }
     }
 
-    /// The delay rule: base-10, whole string, 1...30, otherwise ignored (0).
+    /// Base-10, whole string, 1...60, otherwise ignored (0).
     static func parseDelay(_ s: String?) -> Int {
         guard let s, !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "-" || $0 == "+") }),
               let n = Int(s), n >= 1, n <= maxDelay else { return 0 }
@@ -48,21 +51,21 @@ struct CaptureLink: Equatable {
 
         switch (host, path) {
         case ("capture", ""), ("capture", "/"):
-            // capture?... form
+            // `capture?type=...` form
             link.delay = parseDelay(value("delayInSeconds"))
             switch value("type") {
             case "recording": link.kind = .record
             case "textExtractor": link.textExtractor = true
             default: link.kind = .snip
             }
-            switch value("clippingMode") {
-            case "Rectangle": link.mode = .rectangle
-            case "Freeform": link.mode = .freeform
+            switch value("clippingMode")?.lowercased() {
+            case "rectangle": link.mode = .rectangle
+            case "freeform": link.mode = .freeform
             default: break
             }
             return .success(link)
         case ("capture", "/image"):
-            // capture/image?rectangle form
+            // `capture/image?<mode>` form
             let modeNames: [(String, SnipMode)] = [("rectangle", .rectangle), ("freeform", .freeform), ("window", .window), ("fullscreen", .fullscreen)]
             let present = modeNames.filter { name, _ in items.contains { $0.name.lowercased() == name } }
             if present.count > 1 { return .failure(.moreThanOneMode) }

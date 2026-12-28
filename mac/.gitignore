@@ -18,3 +18,4 @@
 # The AI engine: its source and the built programs (made by ai-engine/build-engine.sh)
 /ai-engine/*
 !/ai-engine/build-engine.sh
+/opencode.json
